@@ -1,0 +1,205 @@
+'use client';
+
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import Image from 'next/image';
+import { Sparkles } from 'lucide-react';
+import { CardNode, GalleryPhoto, resolveEventName, resolveShortTitle } from './types';
+import {
+  buildGeodesicLattice,
+  computeSphereMetrics,
+  generateFibonacciSphere,
+} from './sphereMath';
+import { ConstellationCanvas } from './ConstellationCanvas';
+import { useGlobePhysics } from './useGlobePhysics';
+
+interface GlobeGalleryDesktopProps {
+  photos: GalleryPhoto[];
+  isModalOpen: boolean;
+  onSelectPhoto: (index: number) => void;
+}
+
+export const GlobeGalleryDesktop: React.FC<GlobeGalleryDesktopProps> = ({
+  photos,
+  isModalOpen,
+  onSelectPhoto,
+}) => {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const cardRefs = useRef<(HTMLDivElement | null)[]>([]);
+
+  const [stageSize, setStageSize] = useState({ width: 960, height: 600 });
+  const [activeIndex, setActiveIndex] = useState(0);
+
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    const measure = () => {
+      setStageSize({
+        width: el.clientWidth || 960,
+        height: el.clientHeight || 600,
+      });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const lattice = useMemo(() => buildGeodesicLattice(160, 3), []);
+
+  const nodes: CardNode[] = useMemo(() => {
+    const points = generateFibonacciSphere(photos.length);
+    return photos.map((photo, index) => {
+      const eventName = resolveEventName(photo);
+      return {
+        index,
+        photo,
+        eventName,
+        eventKey: eventName.toLowerCase(),
+        shortTitle: resolveShortTitle(photo),
+        basePos: points[index] ?? { x: 0, y: 0, z: 1 },
+        projected: { x: 0, y: 0, z: 0, depth: 0.5, scale: 1 },
+      };
+    });
+  }, [photos]);
+
+  const eventGroups = useMemo(() => {
+    const map = new Map<string, number[]>();
+    nodes.forEach((node, idx) => {
+      const list = map.get(node.eventKey) ?? [];
+      list.push(idx);
+      map.set(node.eventKey, list);
+    });
+    return map;
+  }, [nodes]);
+
+  const metrics = useMemo(
+    () => computeSphereMetrics(stageSize.width, stageSize.height, photos.length),
+    [stageSize.width, stageSize.height, photos.length],
+  );
+
+  const {
+    handlePointerDown,
+    handlePointerMove,
+    handlePointerUp,
+    handleStageLeave,
+    setHoveredCard,
+    canClickCard,
+  } = useGlobePhysics({
+    rootRef,
+    canvasRef,
+    cardRefs,
+    nodes,
+    lattice,
+    eventGroups,
+    stageSize,
+    metrics,
+    isPausedByModal: isModalOpen,
+    onActiveIndexChange: setActiveIndex,
+  });
+
+  const activeNode = nodes[activeIndex] ?? nodes[0];
+  const activeNum = String((activeNode?.index ?? 0) + 1).padStart(2, '0');
+  const totalNum = String(photos.length).padStart(2, '0');
+
+  return (
+    <div
+      ref={rootRef}
+      className="relative isolate z-0 w-full h-[580px] lg:h-[620px] rounded-3xl border border-white/[0.08] overflow-hidden select-none contain-[layout_style_paint] cursor-grab active:cursor-grabbing"
+      style={{
+        background:
+          'radial-gradient(circle at 50% 50%, rgba(110, 68, 255, 0.14) 0%, rgba(14, 10, 25, 0.96) 52%, #090611 100%)',
+      }}
+      onMouseDown={(e) => handlePointerDown(e.clientX, e.clientY)}
+      onMouseMove={(e) => {
+        const rect = e.currentTarget.getBoundingClientRect();
+        handlePointerMove(e.clientX, e.clientY, rect);
+      }}
+      onMouseUp={handlePointerUp}
+      onMouseLeave={handleStageLeave}
+    >
+      {/* Top-Left Hint Pill */}
+      <div className="pointer-events-none absolute top-4 left-4 z-[120]">
+        <div className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-[#120D1D]/85 px-3 py-1.5 font-mono text-[11px] text-purple-200/90 backdrop-blur-md">
+          <Sparkles className="h-3 w-3 text-amber-400" />
+          <span>Drag or move cursor to orbit · Click to inspect</span>
+        </div>
+      </div>
+
+      {/* Top-Right Live Event & Index Pill */}
+      {activeNode && (
+        <div className="pointer-events-none absolute top-4 right-4 z-[120] max-w-[46%]">
+          <div className="inline-flex items-center gap-2 truncate rounded-full border border-white/10 bg-[#120D1D]/85 px-3 py-1.5 font-mono text-[11px] text-white/90 backdrop-blur-md">
+            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400" />
+            <span className="shrink-0 text-amber-300">
+              {activeNum} / {totalNum}
+            </span>
+            <span className="text-white/25">·</span>
+            <span className="truncate">
+              {activeNode.eventName} — {activeNode.shortTitle}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* GPU HiDPI Canvas: Spinning Geodesic Dots, Wireframe & Hover Constellation Lines */}
+      <ConstellationCanvas canvasRef={canvasRef} />
+
+      {/* Center Origin Stage for Projected 3D Photo Cards */}
+      <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+        <div className="relative h-0 w-0">
+          {nodes.map((node, idx) => (
+            <div
+              key={`${node.photo.src}-${idx}`}
+              ref={(el) => {
+                cardRefs.current[idx] = el;
+              }}
+              data-state="idle"
+              role="button"
+              tabIndex={0}
+              style={{
+                width: `${metrics.cardWidth}px`,
+                height: `${metrics.cardHeight}px`,
+                willChange: 'transform, opacity',
+                backfaceVisibility: 'hidden',
+              }}
+              className="group absolute top-0 left-0 cursor-pointer overflow-hidden rounded-xl border border-white/15 bg-[#120D1D] shadow-[0_12px_30px_rgba(0,0,0,0.65)] transition-[border-color,box-shadow] duration-200 data-[state=hovered]:border-amber-400/90 data-[state=hovered]:shadow-[0_0_28px_rgba(245,158,11,0.35)] data-[state=sibling]:border-amber-400/60 data-[state=sibling]:shadow-[0_0_20px_rgba(245,158,11,0.2)]"
+              onMouseEnter={() => setHoveredCard(idx)}
+              onMouseLeave={() => setHoveredCard(null)}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (canClickCard()) onSelectPhoto(idx);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onSelectPhoto(idx);
+                }
+              }}
+            >
+              <Image
+                src={node.photo.src}
+                alt={node.photo.alt || node.photo.title || 'Event moment'}
+                fill
+                sizes="156px"
+                className="pointer-events-none object-cover"
+              />
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#090611]/95 via-[#090611]/45 to-transparent px-2 pt-4 pb-1.5">
+                <p className="truncate font-mono text-[9px] text-amber-300/95">
+                  {String(idx + 1).padStart(2, '0')} · {node.eventName}
+                </p>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Subtle Bottom Micro-Label */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-3.5 z-[120] flex justify-center">
+        <span className="font-mono text-[10px] tracking-[0.22em] text-purple-200/35 uppercase">
+          360° Spatial Orbit
+        </span>
+      </div>
+    </div>
+  );
+};
