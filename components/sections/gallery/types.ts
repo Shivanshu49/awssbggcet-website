@@ -66,7 +66,8 @@ export function resolveEventName(photo: GalleryPhoto): string {
   if (colonIdx > 0 && colonIdx <= 24) {
     return title.slice(0, colonIdx).trim();
   }
-  return 'Highlights';
+  if (photo.src.includes('seminar-')) return 'Orientation Seminar';
+  return 'Orientation Seminar';
 }
 
 export function resolveShortTitle(photo: GalleryPhoto): string {

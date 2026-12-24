@@ -21,8 +21,9 @@ export const GalleryLightboxPortal: React.FC<GalleryLightboxPortalProps> = ({
 }) => {
   const [mounted, setMounted] = useState(false);
   const [visible, setVisible] = useState(false);
-  const [imgReady, setImgReady] = useState(false);
+  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
   const thumbRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const loadedCacheRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     setMounted(true);
@@ -39,9 +40,18 @@ export const GalleryLightboxPortal: React.FC<GalleryLightboxPortalProps> = ({
     return () => cancelAnimationFrame(frame);
   }, [isOpen]);
 
+  // Preload adjacent prev/next photos so stepping through the gallery has zero blink
   useEffect(() => {
-    setImgReady(false);
-  }, [selectedIndex]);
+    if (!isOpen || selectedIndex === null || photos.length <= 1) return;
+    const prevIdx = (selectedIndex - 1 + photos.length) % photos.length;
+    const nextIdx = (selectedIndex + 1) % photos.length;
+    [photos[prevIdx]?.src, photos[nextIdx]?.src].forEach((src) => {
+      if (!src || loadedCacheRef.current.has(src)) return;
+      const pre = new window.Image();
+      pre.onload = () => loadedCacheRef.current.add(src);
+      pre.src = src;
+    });
+  }, [isOpen, selectedIndex, photos]);
 
   useEffect(() => {
     if (!isOpen || selectedIndex === null) return;
@@ -51,9 +61,18 @@ export const GalleryLightboxPortal: React.FC<GalleryLightboxPortalProps> = ({
     }
   }, [isOpen, selectedIndex]);
 
+  // Preload adjacent prev/next photos so stepping through the gallery has zero blink
   useEffect(() => {
-    setImgReady(false);
-  }, [selectedIndex]);
+    if (!isOpen || selectedIndex === null || photos.length <= 1) return;
+    const prevIdx = (selectedIndex - 1 + photos.length) % photos.length;
+    const nextIdx = (selectedIndex + 1) % photos.length;
+    [photos[prevIdx]?.src, photos[nextIdx]?.src].forEach((src) => {
+      if (!src || loadedCacheRef.current.has(src)) return;
+      const pre = new window.Image();
+      pre.onload = () => loadedCacheRef.current.add(src);
+      pre.src = src;
+    });
+  }, [isOpen, selectedIndex, photos]);
 
   useEffect(() => {
     if (!isOpen || selectedIndex === null) return;
@@ -116,9 +135,14 @@ export const GalleryLightboxPortal: React.FC<GalleryLightboxPortalProps> = ({
             alt={photo.alt || photo.title || 'Selected photo'}
             fill
             sizes="(max-width: 768px) 100vw, 900px"
-            onLoad={() => setImgReady(true)}
-            className={`object-contain transition-all duration-300 ease-out ${
-              imgReady ? 'opacity-100 scale-100' : 'opacity-0 scale-[0.985]'
+            onLoad={() => {
+              loadedCacheRef.current.add(photo.src);
+              setLoadedSrc(photo.src);
+            }}
+            className={`object-contain transition-all duration-200 ease-out ${
+              loadedCacheRef.current.has(photo.src) || loadedSrc === photo.src
+                ? 'opacity-100 scale-100'
+                : 'opacity-0 scale-[0.985]'
             }`}
           />
 
