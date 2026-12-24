@@ -57,6 +57,7 @@ export function useGlobePhysics({
     eventPulse: 0,
   });
 
+  const timeRef = useRef<number>(0);
   const lastActiveIdxRef = useRef<number>(0);
   const pausedByModalRef = useRef(isPausedByModal);
   useEffect(() => {
@@ -65,6 +66,7 @@ export function useGlobePhysics({
 
   const drawFrame = useCallback(() => {
     const s = stateRef.current;
+    const t = timeRef.current;
     const { width, height } = stageSize;
     if (width <= 0 || height <= 0) return;
 
@@ -88,24 +90,50 @@ export function useGlobePhysics({
       const cx = width * 0.5;
       const cy = height * 0.5;
 
-      // Project spinning geodesic lattice dots
+      // 1. Subtle rotating outer orbital ticks & dashed ring
+      const outerR = metrics.radius * 1.14;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(t * 0.06);
+      ctx.strokeStyle = 'rgba(167, 139, 250, 0.14)';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 10]);
+      ctx.beginPath();
+      ctx.arc(0, 0, outerR, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Two tiny orbiting satellite pips on the outer ring
+      for (let p = 0; p < 2; p++) {
+        const ang = p * Math.PI + t * 0.22;
+        const sx = Math.cos(ang) * outerR;
+        const sy = Math.sin(ang) * outerR;
+        ctx.fillStyle = p === 0 ? 'rgba(251, 191, 36, 0.75)' : 'rgba(167, 139, 250, 0.7)';
+        ctx.beginPath();
+        ctx.arc(sx, sy, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+
+      // 2. Project spinning geodesic lattice dots
       const dotScreen: { x: number; y: number; depth: number; size: number; alpha: number }[] =
         new Array(lattice.length);
 
       for (let i = 0; i < lattice.length; i++) {
         const dot = lattice[i];
         rotateVec3(dot.basePos, s.rotX, s.rotY, tempVec);
-        projectPoint(tempVec, metrics.radius * 1.09, metrics.perspective, projScratch);
+        projectPoint(tempVec, metrics.radius * 1.08, metrics.perspective, projScratch);
+        const shimmer = 0.76 + 0.24 * Math.sin(t * 1.6 + i * 0.7);
         dotScreen[i] = {
           x: cx + projScratch.x,
           y: cy + projScratch.y,
           depth: projScratch.depth,
           size: dot.size * (0.65 + projScratch.depth * 0.6),
-          alpha: dot.alpha * (0.22 + projScratch.depth * 0.78),
+          alpha: dot.alpha * (0.22 + projScratch.depth * 0.78) * shimmer,
         };
       }
 
-      // Faint geodesic wireframe lines
+      // 3. Faint geodesic wireframe lines
       ctx.lineWidth = 0.8;
       for (let i = 0; i < lattice.length; i++) {
         const a = dotScreen[i];
@@ -122,7 +150,7 @@ export function useGlobePhysics({
         }
       }
 
-      // Spinning lattice dots
+      // 4. Spinning lattice dots
       for (let i = 0; i < dotScreen.length; i++) {
         const d = dotScreen[i];
         const isAmber = i % 11 === 0;
@@ -134,15 +162,15 @@ export function useGlobePhysics({
         ctx.fill();
       }
 
-      // Project all photo card anchors
+      // 5. Project all photo card anchors
       for (let i = 0; i < nodes.length; i++) {
         const node = nodes[i];
         rotateVec3(node.basePos, s.rotX, s.rotY, tempVec);
         projectPoint(tempVec, metrics.radius, metrics.perspective, node.projected);
       }
 
-      // Glowing same-event constellation threads on hover
-      if (s.activeEventKey && s.eventPulse > 0.02) {
+      // 6. Flowing, animated SAME-EVENT constellation threads on hover
+      if (s.activeEventKey && s.eventPulse > 0.01) {
         const group = eventGroups.get(s.activeEventKey) ?? [];
         const anchorIdx = s.hoveredIndex ?? group[0];
         const anchor = nodes[anchorIdx];
@@ -158,27 +186,82 @@ export function useGlobePhysics({
             const sx = cx + sib.projected.x;
             const sy = cy + sib.projected.y;
 
+            // Staggered progressive thread extension (0 -> 1)
+            const stagger = Math.min(0.42, g * 0.045);
+            const rawProg = Math.max(0, Math.min(1, (s.eventPulse - stagger) / (1 - stagger)));
+            const easeProg = 1 - Math.pow(1 - rawProg, 3);
+            if (easeProg <= 0.01) continue;
+
+            // Curved quadratic control point bowing gently away from globe center
+            const midX = (ax + sx) * 0.5;
+            const midY = (ay + sy) * 0.5;
+            const ctrlX = midX + (midX - cx) * 0.14;
+            const ctrlY = midY + (midY - cy) * 0.14;
+
+            // Subdivide curve up to easeProg so the thread visibly flows out from hovered card
+            const steps = 16;
+            const maxStep = Math.max(1, Math.round(steps * easeProg));
+
             const grad = ctx.createLinearGradient(ax, ay, sx, sy);
-            grad.addColorStop(0, `rgba(245, 158, 11, ${(0.88 * s.eventPulse).toFixed(3)})`);
-            grad.addColorStop(1, `rgba(167, 139, 250, ${(0.62 * s.eventPulse).toFixed(3)})`);
+            grad.addColorStop(0, `rgba(251, 191, 36, ${(0.9 * s.eventPulse).toFixed(3)})`);
+            grad.addColorStop(0.55, `rgba(245, 158, 11, ${(0.75 * s.eventPulse).toFixed(3)})`);
+            grad.addColorStop(1, `rgba(167, 139, 250, ${(0.68 * s.eventPulse).toFixed(3)})`);
 
             ctx.strokeStyle = grad;
-            ctx.lineWidth = 1.6;
+            ctx.lineWidth = 1.75;
             ctx.beginPath();
             ctx.moveTo(ax, ay);
-            ctx.lineTo(sx, sy);
+            for (let st = 1; st <= maxStep; st++) {
+              const u = (st / steps) * easeProg;
+              const inv = 1 - u;
+              const px = inv * inv * ax + 2 * inv * u * ctrlX + u * u * sx;
+              const py = inv * inv * ay + 2 * inv * u * ctrlY + u * u * sy;
+              ctx.lineTo(px, py);
+            }
             ctx.stroke();
 
-            ctx.fillStyle = `rgba(251, 191, 36, ${(0.92 * s.eventPulse).toFixed(3)})`;
-            ctx.beginPath();
-            ctx.arc(sx, sy, 3.2, 0, Math.PI * 2);
-            ctx.fill();
+            // Flowing energy light packet traveling along the thread
+            if (easeProg > 0.35) {
+              const flowU = ((t * 0.55 + g * 0.17) % 1) * easeProg;
+              const invF = 1 - flowU;
+              const fx = invF * invF * ax + 2 * invF * flowU * ctrlX + flowU * flowU * sx;
+              const fy = invF * invF * ay + 2 * invF * flowU * ctrlY + flowU * flowU * sy;
+
+              ctx.fillStyle = `rgba(253, 230, 138, ${(0.95 * s.eventPulse).toFixed(3)})`;
+              ctx.beginPath();
+              ctx.arc(fx, fy, 2.6, 0, Math.PI * 2);
+              ctx.fill();
+
+              // Soft outer glow around the traveling packet
+              ctx.fillStyle = `rgba(251, 191, 36, ${(0.28 * s.eventPulse).toFixed(3)})`;
+              ctx.beginPath();
+              ctx.arc(fx, fy, 6.5, 0, Math.PI * 2);
+              ctx.fill();
+            }
+
+            // Pulsing halo ring at sibling node once thread arrives
+            if (easeProg > 0.75) {
+              const ringPhase = (t * 0.8 + g * 0.25) % 1;
+              const ringR = 4 + ringPhase * 9;
+              const ringAlpha = (1 - ringPhase) * 0.55 * s.eventPulse;
+
+              ctx.strokeStyle = `rgba(251, 191, 36, ${ringAlpha.toFixed(3)})`;
+              ctx.lineWidth = 1.2;
+              ctx.beginPath();
+              ctx.arc(sx, sy, ringR, 0, Math.PI * 2);
+              ctx.stroke();
+
+              ctx.fillStyle = `rgba(251, 191, 36, ${(0.92 * s.eventPulse).toFixed(3)})`;
+              ctx.beginPath();
+              ctx.arc(sx, sy, 3.1, 0, Math.PI * 2);
+              ctx.fill();
+            }
           }
         }
       }
     }
 
-    // Mutate card DOM transforms directly (zero React re-renders per frame)
+    // 7. Mutate card DOM transforms directly (zero React re-renders per frame)
     let frontIdx = 0;
     let bestDepth = -1;
 
@@ -209,11 +292,11 @@ export function useGlobePhysics({
           stateAttr = 'hovered';
         } else if (isSibling) {
           cardScale *= 1.07;
-          opacity = Math.max(opacity, 0.92);
+          opacity = Math.max(opacity, 0.94);
           stateAttr = 'sibling';
         } else {
-          cardScale *= 0.96;
-          opacity *= 0.22;
+          cardScale *= 0.95;
+          opacity *= 0.2;
           stateAttr = 'dimmed';
         }
       }
@@ -248,15 +331,24 @@ export function useGlobePhysics({
 
     const reducedMotion = prefersReducedMotion();
     let rafId = 0;
+    let prev = performance.now();
 
-    const tick = () => {
+    const tick = (now: number) => {
+      const dt = Math.min((now - prev) / 1000, 0.05);
+      prev = now;
+      if (!reducedMotion) {
+        timeRef.current += dt;
+      }
+
       const s = stateRef.current;
 
-      const targetSlow = s.hoveredIndex !== null || s.isDragging || pausedByModalRef.current ? 0.08 : 1.0;
+      const targetSlow = s.hoveredIndex !== null || s.isDragging || pausedByModalRef.current ? 0.06 : 1.0;
       s.hoverSlowdown += (targetSlow - s.hoverSlowdown) * 0.08;
 
+      // Smoother, slower build-up on hover so flowing threads are clearly visible
       const targetPulse = s.activeEventKey !== null ? 1.0 : 0.0;
-      s.eventPulse += (targetPulse - s.eventPulse) * 0.1;
+      const pulseSpeed = targetPulse > s.eventPulse ? 0.055 : 0.1;
+      s.eventPulse += (targetPulse - s.eventPulse) * pulseSpeed;
 
       if (!s.isDragging) {
         if (!reducedMotion && !pausedByModalRef.current) {
@@ -269,8 +361,9 @@ export function useGlobePhysics({
         s.velY *= 0.94;
 
         if (!reducedMotion && !pausedByModalRef.current) {
-          const pitchTarget = s.isCursorInside ? s.targetTiltX : 0.16;
-          s.rotX += (pitchTarget - s.rotX) * 0.015 * s.hoverSlowdown;
+          const breathPitch = 0.14 + Math.sin(timeRef.current * 0.45) * 0.06;
+          const pitchTarget = s.isCursorInside ? s.targetTiltX : breathPitch;
+          s.rotX += (pitchTarget - s.rotX) * 0.018 * s.hoverSlowdown;
         }
       }
 
@@ -282,6 +375,7 @@ export function useGlobePhysics({
 
     const unwatch = watchVisibility(root, (visible) => {
       cancelAnimationFrame(rafId);
+      prev = performance.now();
       rafId = visible ? requestAnimationFrame(tick) : 0;
     });
 
@@ -339,7 +433,7 @@ export function useGlobePhysics({
     s.isDragging = false;
     s.hoveredIndex = null;
     s.activeEventKey = null;
-    s.targetTiltX = 0.16;
+    s.targetTiltX = 0.14;
     s.targetTiltY = 0;
   }, []);
 

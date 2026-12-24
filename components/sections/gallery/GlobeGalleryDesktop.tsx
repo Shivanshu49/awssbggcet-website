@@ -185,8 +185,15 @@ export const GlobeGalleryDesktop: React.FC<GlobeGalleryDesktopProps> = ({
                 alt={node.photo.alt || node.photo.title || 'Event moment'}
                 fill
                 sizes="156px"
-                className="pointer-events-none object-cover"
+                className="pointer-events-none object-cover transition-transform duration-300 group-data-[state=hovered]:scale-105"
               />
+              {/* Subtle Corner Target Reticle on Hovered Card */}
+              <div className="pointer-events-none absolute inset-1.5 opacity-0 transition-opacity duration-200 group-data-[state=hovered]:opacity-100">
+                <span className="absolute top-0 left-0 h-2 w-2 border-t border-l border-amber-300/90" />
+                <span className="absolute top-0 right-0 h-2 w-2 border-t border-r border-amber-300/90" />
+                <span className="absolute bottom-0 left-0 h-2 w-2 border-b border-l border-amber-300/90" />
+                <span className="absolute bottom-0 right-0 h-2 w-2 border-b border-r border-amber-300/90" />
+              </div>
               <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#090611]/95 via-[#090611]/45 to-transparent px-2 pt-4 pb-1.5">
                 <p className="truncate font-mono text-[9px] text-amber-300/95">
                   {String(idx + 1).padStart(2, '0')} · {node.eventName}
