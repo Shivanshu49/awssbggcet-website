@@ -11,7 +11,8 @@ export interface DomeGalleryProps {
 }
 
 export const DomeGallery: React.FC<DomeGalleryProps> = ({ photos }) => {
-  const [useDesktopGlobe, setUseDesktopGlobe] = useState<boolean>(false);
+  // Start as null so SSR/first paint never flashes MobileVerticalGallery on desktop
+  const [useDesktopGlobe, setUseDesktopGlobe] = useState<boolean | null>(null);
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
 
   useEffect(() => {
@@ -26,7 +27,14 @@ export const DomeGallery: React.FC<DomeGalleryProps> = ({ photos }) => {
 
   return (
     <div className="my-6">
-      {useDesktopGlobe ? (
+      {useDesktopGlobe === null ? (
+        <div
+          aria-hidden="true"
+          className="w-full h-[360px] md:h-[580px] lg:h-[620px] rounded-3xl border border-white/[0.08] bg-[#090611] flex items-center justify-center"
+        >
+          <div className="h-24 w-24 rounded-full border border-purple-500/25 animate-pulse" />
+        </div>
+      ) : useDesktopGlobe ? (
         <GlobeGalleryDesktop
           photos={photos}
           isModalOpen={selectedIndex !== null}

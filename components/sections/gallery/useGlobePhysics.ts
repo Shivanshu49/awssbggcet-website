@@ -26,7 +26,8 @@ interface UseGlobePhysicsOptions {
 }
 
 const DRAG_CLICK_THRESHOLD_PX = 6;
-const PITCH_LIMIT = 1.05;
+const PITCH_LIMIT = 0.95;
+const AUTO_SPIN_RAD_PER_SEC = 0.145;
 
 export function useGlobePhysics({
   rootRef,
@@ -42,11 +43,11 @@ export function useGlobePhysics({
   onActiveIndexChange,
 }: UseGlobePhysicsOptions) {
   const stateRef = useRef<GlobePhysicsState>({
-    rotX: 0.16,
+    rotX: 0.14,
     rotY: 0,
     velX: 0,
     velY: 0,
-    targetTiltX: 0.16,
+    targetTiltX: 0,
     targetTiltY: 0,
     isDragging: false,
     isCursorInside: false,
@@ -59,16 +60,20 @@ export function useGlobePhysics({
     eventPulse: 0,
   });
 
+  // Smooth spring-damped cursor parallax offsets (separate from base spin so cursor never fights drag)
+  const leanRef = useRef({ x: 0, y: 0 });
   const timeRef = useRef<number>(0);
   const lastActiveIdxRef = useRef<number>(0);
   const selectedEventRef = useRef<string | null>(selectedEventKey);
   const pausedByModalRef = useRef(isPausedByModal);
+
   useEffect(() => {
     selectedEventRef.current = selectedEventKey;
     if (stateRef.current.hoveredIndex === null) {
       stateRef.current.activeEventKey = selectedEventKey;
     }
   }, [selectedEventKey]);
+
   useEffect(() => {
     pausedByModalRef.current = isPausedByModal;
   }, [isPausedByModal]);
@@ -78,6 +83,9 @@ export function useGlobePhysics({
     const t = timeRef.current;
     const { width, height } = stageSize;
     if (width <= 0 || height <= 0) return;
+
+    const effectiveRotX = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, s.rotX + leanRef.current.x));
+    const effectiveRotY = s.rotY + leanRef.current.y;
 
     const tempVec: Vec3 = { x: 0, y: 0, z: 0 };
     const projScratch: ProjectedPoint = { x: 0, y: 0, z: 0, depth: 0, scale: 1 };
@@ -108,7 +116,7 @@ export function useGlobePhysics({
         cy,
         metrics.radius * 1.15,
       );
-      haloGrad.addColorStop(0, 'rgba(139, 92, 246, 0.16)');
+      haloGrad.addColorStop(0, 'rgba(139, 92, 246, 0.17)');
       haloGrad.addColorStop(0.6, 'rgba(110, 68, 255, 0.07)');
       haloGrad.addColorStop(1, 'rgba(9, 6, 17, 0)');
       ctx.fillStyle = haloGrad;
@@ -116,11 +124,11 @@ export function useGlobePhysics({
       ctx.arc(cx, cy, metrics.radius * 1.15, 0, Math.PI * 2);
       ctx.fill();
 
-      // 1. Subtle rotating outer orbital ticks & dashed ring
+      // 1. Subtle rotating outer orbital dashed ring & dual satellite pips
       const outerR = metrics.radius * 1.14;
       ctx.save();
       ctx.translate(cx, cy);
-      ctx.rotate(t * 0.06);
+      ctx.rotate(t * 0.055);
       ctx.strokeStyle = 'rgba(167, 139, 250, 0.14)';
       ctx.lineWidth = 1;
       ctx.setLineDash([4, 10]);
@@ -129,9 +137,8 @@ export function useGlobePhysics({
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Two tiny orbiting satellite pips on the outer ring
       for (let p = 0; p < 2; p++) {
-        const ang = p * Math.PI + t * 0.22;
+        const ang = p * Math.PI + t * 0.2;
         const sx = Math.cos(ang) * outerR;
         const sy = Math.sin(ang) * outerR;
         ctx.fillStyle = p === 0 ? 'rgba(251, 191, 36, 0.75)' : 'rgba(167, 139, 250, 0.7)';
@@ -147,7 +154,7 @@ export function useGlobePhysics({
 
       for (let i = 0; i < lattice.length; i++) {
         const dot = lattice[i];
-        rotateVec3(dot.basePos, s.rotX, s.rotY, tempVec);
+        rotateVec3(dot.basePos, effectiveRotX, effectiveRotY, tempVec);
         projectPoint(tempVec, metrics.radius * 1.08, metrics.perspective, projScratch);
         const shimmer = 0.78 + 0.22 * Math.sin(t * 1.5 + i * 0.35);
         dotScreen[i] = {
@@ -191,11 +198,11 @@ export function useGlobePhysics({
       // 5. Project all photo card anchors inside the dotted outer shell
       for (let i = 0; i < nodes.length; i++) {
         const node = nodes[i];
-        rotateVec3(node.basePos, s.rotX, s.rotY, tempVec);
+        rotateVec3(node.basePos, effectiveRotX, effectiveRotY, tempVec);
         projectPoint(tempVec, metrics.radius * 0.96, metrics.perspective, node.projected);
       }
 
-      // 6. Flowing, animated SAME-EVENT constellation threads on hover
+      // 6. Flowing, animated SAME-EVENT constellation threads on hover / event filter
       if (s.activeEventKey && s.eventPulse > 0.01) {
         const group = eventGroups.get(s.activeEventKey) ?? [];
         const anchorIdx = s.hoveredIndex ?? group[0];
@@ -212,19 +219,16 @@ export function useGlobePhysics({
             const sx = cx + sib.projected.x;
             const sy = cy + sib.projected.y;
 
-            // Staggered progressive thread extension (0 -> 1)
             const stagger = Math.min(0.42, g * 0.045);
             const rawProg = Math.max(0, Math.min(1, (s.eventPulse - stagger) / (1 - stagger)));
             const easeProg = 1 - Math.pow(1 - rawProg, 3);
             if (easeProg <= 0.01) continue;
 
-            // Curved quadratic control point bowing gently away from globe center
             const midX = (ax + sx) * 0.5;
             const midY = (ay + sy) * 0.5;
             const ctrlX = midX + (midX - cx) * 0.14;
             const ctrlY = midY + (midY - cy) * 0.14;
 
-            // Subdivide curve up to easeProg so the thread visibly flows out from hovered card
             const steps = 16;
             const maxStep = Math.max(1, Math.round(steps * easeProg));
 
@@ -246,7 +250,6 @@ export function useGlobePhysics({
             }
             ctx.stroke();
 
-            // Dual flowing energy light packets traveling along the thread
             if (easeProg > 0.35) {
               for (let pkt = 0; pkt < 2; pkt++) {
                 const flowU = ((t * 0.52 + g * 0.17 + pkt * 0.5) % 1) * easeProg;
@@ -266,7 +269,6 @@ export function useGlobePhysics({
               }
             }
 
-            // Pulsing halo ring at sibling node once thread arrives
             if (easeProg > 0.75) {
               const ringPhase = (t * 0.8 + g * 0.25) % 1;
               const ringR = 4 + ringPhase * 9;
@@ -314,7 +316,7 @@ export function useGlobePhysics({
 
       if (hasFilter) {
         if (isHovered) {
-          cardScale *= 1.18;
+          cardScale *= 1.16;
           opacity = 1;
           stateAttr = 'hovered';
         } else if (isSibling) {
@@ -328,7 +330,6 @@ export function useGlobePhysics({
         }
       }
 
-      // Bounded z-index [1..100] inside `isolate` container
       const zIndex = isHovered
         ? 100
         : isSibling
@@ -351,7 +352,7 @@ export function useGlobePhysics({
     }
   }, [canvasRef, cardRefs, eventGroups, lattice, metrics, nodes, onActiveIndexChange, stageSize]);
 
-  // Main rAF loop with visibility watching and reduced-motion support
+  // Delta-time normalized rAF loop (silky across 60Hz, 120Hz, 144Hz displays)
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
@@ -369,29 +370,35 @@ export function useGlobePhysics({
 
       const s = stateRef.current;
 
-      const targetSlow = s.hoveredIndex !== null || s.isDragging || pausedByModalRef.current ? 0.06 : 1.0;
-      s.hoverSlowdown += (targetSlow - s.hoverSlowdown) * 0.08;
+      // Smooth spring slowdown when hovering or dragging
+      const targetSlow = s.hoveredIndex !== null || s.isDragging || pausedByModalRef.current ? 0.04 : 1.0;
+      const slowFactor = 1 - Math.exp(-6.5 * dt);
+      s.hoverSlowdown += (targetSlow - s.hoverSlowdown) * slowFactor;
 
-      // Smoother, slower build-up on hover so flowing threads are clearly visible
       const targetPulse = s.activeEventKey !== null ? 1.0 : 0.0;
-      const pulseSpeed = targetPulse > s.eventPulse ? 0.055 : 0.1;
-      s.eventPulse += (targetPulse - s.eventPulse) * pulseSpeed;
+      const pulseRate = targetPulse > s.eventPulse ? 3.8 : 6.0;
+      s.eventPulse += (targetPulse - s.eventPulse) * (1 - Math.exp(-pulseRate * dt));
+
+      // Smooth cursor lean interpolation (never spins away, just feels tactile)
+      const leanRate = 1 - Math.exp(-4.5 * dt);
+      const goalLeanX = s.isCursorInside && !s.isDragging ? s.targetTiltX : 0;
+      const goalLeanY = s.isCursorInside && !s.isDragging ? s.targetTiltY : 0;
+      leanRef.current.x += (goalLeanX - leanRef.current.x) * leanRate;
+      leanRef.current.y += (goalLeanY - leanRef.current.y) * leanRate;
 
       if (!s.isDragging) {
         if (!reducedMotion && !pausedByModalRef.current) {
-          const cursorBiasY = s.isCursorInside ? s.targetTiltY * 0.0007 : 0;
-          s.rotY += (0.0022 + cursorBiasY) * s.hoverSlowdown;
+          s.rotY += AUTO_SPIN_RAD_PER_SEC * s.hoverSlowdown * dt;
+          const breathPitch = 0.14 + Math.sin(timeRef.current * 0.45) * 0.04;
+          s.rotX += (breathPitch - s.rotX) * (1 - Math.exp(-1.5 * dt)) * s.hoverSlowdown;
         }
-        s.rotX += s.velX;
-        s.rotY += s.velY;
-        s.velX *= 0.91;
-        s.velY *= 0.91;
 
-        if (!reducedMotion && !pausedByModalRef.current) {
-          const breathPitch = 0.14 + Math.sin(timeRef.current * 0.45) * 0.05;
-          const pitchTarget = s.isCursorInside ? s.targetTiltX : breathPitch;
-          s.rotX += (pitchTarget - s.rotX) * 0.009 * s.hoverSlowdown;
-        }
+        // Frame-rate independent exponential inertia decay
+        const decay = Math.exp(-4.8 * dt);
+        s.rotX += s.velX * dt;
+        s.rotY += s.velY * dt;
+        s.velX *= decay;
+        s.velY *= decay;
       }
 
       s.rotX = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, s.rotX));
@@ -428,21 +435,23 @@ export function useGlobePhysics({
       s.isCursorInside = true;
       const nx = ((clientX - rect.left) / Math.max(rect.width, 1)) * 2 - 1;
       const ny = ((clientY - rect.top) / Math.max(rect.height, 1)) * 2 - 1;
-      s.targetTiltY = Math.max(-1, Math.min(1, nx));
-      s.targetTiltX = Math.max(-0.32, Math.min(0.45, 0.14 - ny * 0.18));
+      // Gentle tactile lean range (±0.14 rad max)
+      s.targetTiltY = Math.max(-1, Math.min(1, nx)) * 0.14;
+      s.targetTiltX = Math.max(-1, Math.min(1, -ny)) * 0.11;
 
       if (!s.isDragging) return;
       const dx = clientX - s.lastPointerX;
       const dy = clientY - s.lastPointerY;
 
       s.dragDistance += Math.hypot(dx, dy);
-      const dRotY = dx * 0.0032;
-      const dRotX = -dy * 0.0028;
+      const dRotY = dx * 0.0038;
+      const dRotX = -dy * 0.0032;
 
       s.rotY += dRotY;
       s.rotX = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, s.rotX + dRotX));
-      s.velY = dRotY * 0.65;
-      s.velX = dRotX * 0.65;
+      // Convert per-event delta to rad/sec velocity smoothed with previous velocity
+      s.velY = s.velY * 0.4 + dRotY * 22;
+      s.velX = s.velX * 0.4 + dRotX * 22;
 
       s.lastPointerX = clientX;
       s.lastPointerY = clientY;
@@ -460,7 +469,7 @@ export function useGlobePhysics({
     s.isDragging = false;
     s.hoveredIndex = null;
     s.activeEventKey = selectedEventRef.current;
-    s.targetTiltX = 0.14;
+    s.targetTiltX = 0;
     s.targetTiltY = 0;
   }, []);
 
