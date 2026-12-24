@@ -147,14 +147,14 @@ export const GalleryLightboxPortal: React.FC<GalleryLightboxPortalProps> = ({
           />
 
           {/* Top Floating Bar */}
-          <div className="absolute inset-x-0 top-0 flex items-center justify-between p-3 sm:p-4 bg-gradient-to-b from-black/70 to-transparent">
+          <div className="absolute inset-x-0 top-0 flex items-center justify-between p-3 sm:p-4 bg-gradient-to-b from-black/60 to-transparent">
             <div className="inline-flex items-center gap-2 rounded-full border border-white/12 bg-[#120D1D]/80 px-3 py-1 backdrop-blur-md">
               <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
-              <span className="font-mono text-[11px] font-semibold text-amber-300">
+              <span className="font-mono text-[11px] font-semibold text-amber-300 truncate max-w-[160px] sm:max-w-none">
                 {eventName}
               </span>
               <span className="text-white/25 font-mono text-[11px]">·</span>
-              <span className="font-mono text-[11px] text-white/80">
+              <span className="font-mono text-[11px] text-white/80 shrink-0">
                 {currentNum} / {totalNum}
               </span>
             </div>
@@ -163,7 +163,7 @@ export const GalleryLightboxPortal: React.FC<GalleryLightboxPortalProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Close photo preview"
-              className="p-2 rounded-full border border-white/15 bg-[#120D1D]/80 text-white/80 hover:border-amber-400/60 hover:text-white backdrop-blur-md transition-colors cursor-pointer"
+              className="p-2 rounded-full border border-white/15 bg-[#120D1D]/80 text-white/80 hover:border-amber-400/60 hover:text-white backdrop-blur-md transition-colors cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
@@ -190,22 +190,22 @@ export const GalleryLightboxPortal: React.FC<GalleryLightboxPortalProps> = ({
               </button>
             </>
           )}
+        </div>
 
-          {/* Bottom Caption Overlay */}
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#090611] via-[#090611]/70 to-transparent px-4 sm:px-6 pt-10 pb-3.5">
-            <h3 className="text-base sm:text-xl font-bold text-white leading-snug">
-              {shortTitle}
-            </h3>
-            {photo.desc && (
-              <p className="mt-1 text-xs text-[#CFC5DC] line-clamp-2 max-w-2xl">{photo.desc}</p>
-            )}
-            {photo.location && (
-              <p className="mt-1.5 text-[11px] font-mono text-amber-300 flex items-center gap-1.5">
-                <MapPin className="w-3.5 h-3.5 text-amber-400" />
-                <span>{photo.location}</span>
-              </p>
-            )}
-          </div>
+        {/* Clean Unobstructed Caption Panel Below Photo */}
+        <div className="px-4 sm:px-6 py-3.5 bg-[#0C0816] border-t border-white/10">
+          <h3 className="text-sm sm:text-lg font-bold text-white leading-snug">
+            {shortTitle}
+          </h3>
+          {photo.desc && (
+            <p className="mt-1 text-xs text-[#CFC5DC] line-clamp-2 max-w-2xl">{photo.desc}</p>
+          )}
+          {photo.location && (
+            <p className="mt-1.5 text-[11px] font-mono text-amber-300 flex items-center gap-1.5">
+              <MapPin className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span className="truncate">{photo.location}</span>
+            </p>
+          )}
         </div>
 
         {/* Mini Filmstrip Inside Viewer for Instant Jumping */}
