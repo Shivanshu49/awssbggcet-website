@@ -77,8 +77,13 @@ export const GalleryLightboxPortal: React.FC<GalleryLightboxPortalProps> = ({
   useEffect(() => {
     if (!isOpen || selectedIndex === null) return;
 
-    const prevOverflow = document.body.style.overflow;
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    const prevTouchAction = document.body.style.touchAction;
+
     document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+    document.body.style.touchAction = 'none';
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -88,7 +93,9 @@ export const GalleryLightboxPortal: React.FC<GalleryLightboxPortalProps> = ({
 
     window.addEventListener('keydown', onKeyDown);
     return () => {
-      document.body.style.overflow = prevOverflow;
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overflow = prevHtmlOverflow;
+      document.body.style.touchAction = prevTouchAction;
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [isOpen, selectedIndex, photos.length, onClose, onChangeIndex]);
@@ -106,7 +113,7 @@ export const GalleryLightboxPortal: React.FC<GalleryLightboxPortalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label={photo.title || 'Photo preview'}
-      className={`fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-6 bg-[#05030A]/90 backdrop-blur-xl transition-opacity duration-200 ${
+      className={`fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-6 bg-[#05030A]/90 backdrop-blur-xl overscroll-contain transition-opacity duration-200 ${
         visible ? 'opacity-100' : 'opacity-0'
       }`}
       onClick={onClose}
