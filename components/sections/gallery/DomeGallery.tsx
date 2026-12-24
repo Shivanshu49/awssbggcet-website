@@ -3,7 +3,6 @@
 import React, { useEffect, useState } from 'react';
 import { GalleryPhoto } from './types';
 import { GlobeGalleryDesktop } from './GlobeGalleryDesktop';
-import { MobileVerticalGallery } from './MobileVerticalGallery';
 import { GalleryLightboxPortal } from './GalleryLightboxPortal';
 
 export interface DomeGalleryProps {
@@ -13,7 +12,6 @@ export interface DomeGalleryProps {
 export const DomeGallery: React.FC<DomeGalleryProps> = ({ photos }) => {
   // Start as null so SSR/first paint never flashes mobile cards on desktop
   const [useDesktopGlobe, setUseDesktopGlobe] = useState<boolean | null>(null);
-  const [lightboxPhotos, setLightboxPhotos] = useState<GalleryPhoto[]>(photos);
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
 
   useEffect(() => {
@@ -24,38 +22,28 @@ export const DomeGallery: React.FC<DomeGalleryProps> = ({ photos }) => {
     return () => media.removeEventListener('change', update);
   }, []);
 
-  if (photos.length === 0) return null;
+  // On mobile/touch devices, event photos live inside each Past Event card
+  if (photos.length === 0 || useDesktopGlobe === false) return null;
 
   return (
     <div className="my-6">
       {useDesktopGlobe === null ? (
         <div
           aria-hidden="true"
-          className="w-full h-[300px] md:h-[620px] lg:h-[680px] rounded-3xl border border-white/[0.08] bg-[#090611] flex items-center justify-center"
+          className="hidden md:flex w-full h-[620px] lg:h-[680px] rounded-3xl border border-white/[0.08] bg-[#090611] items-center justify-center"
         >
           <div className="h-24 w-24 rounded-full border border-purple-500/25 animate-pulse" />
         </div>
-      ) : useDesktopGlobe ? (
+      ) : (
         <GlobeGalleryDesktop
           photos={photos}
           isModalOpen={selectedIndex !== null}
-          onSelectPhoto={(index) => {
-            setLightboxPhotos(photos);
-            setSelectedIndex(index);
-          }}
-        />
-      ) : (
-        <MobileVerticalGallery
-          photos={photos}
-          onSelectEventPhotos={(eventPhotos, startIndex) => {
-            setLightboxPhotos(eventPhotos);
-            setSelectedIndex(startIndex);
-          }}
+          onSelectPhoto={setSelectedIndex}
         />
       )}
 
       <GalleryLightboxPortal
-        photos={lightboxPhotos}
+        photos={photos}
         selectedIndex={selectedIndex}
         onClose={() => setSelectedIndex(null)}
         onChangeIndex={setSelectedIndex}
