@@ -1,10 +1,10 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Image from 'next/image';
 import { X, MapPin, ChevronLeft, ChevronRight } from 'lucide-react';
-import { GalleryPhoto, resolveEventName } from './types';
+import { GalleryPhoto, resolveEventName, resolveShortTitle } from './types';
 
 interface GalleryLightboxPortalProps {
   photos: GalleryPhoto[];
@@ -20,12 +20,31 @@ export const GalleryLightboxPortal: React.FC<GalleryLightboxPortalProps> = ({
   onChangeIndex,
 }) => {
   const [mounted, setMounted] = useState(false);
+  const [visible, setVisible] = useState(false);
+  const thumbRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   useEffect(() => {
     setMounted(true);
   }, []);
 
   const isOpen = mounted && selectedIndex !== null && photos[selectedIndex] !== undefined;
+
+  useEffect(() => {
+    if (!isOpen) {
+      setVisible(false);
+      return;
+    }
+    const frame = requestAnimationFrame(() => setVisible(true));
+    return () => cancelAnimationFrame(frame);
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen || selectedIndex === null) return;
+    const el = thumbRefs.current[selectedIndex];
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+    }
+  }, [isOpen, selectedIndex]);
 
   useEffect(() => {
     if (!isOpen || selectedIndex === null) return;
@@ -50,6 +69,7 @@ export const GalleryLightboxPortal: React.FC<GalleryLightboxPortalProps> = ({
 
   const photo = photos[selectedIndex];
   const eventName = resolveEventName(photo);
+  const shortTitle = resolveShortTitle(photo);
   const currentNum = String(selectedIndex + 1).padStart(2, '0');
   const totalNum = String(photos.length).padStart(2, '0');
 
@@ -58,77 +78,126 @@ export const GalleryLightboxPortal: React.FC<GalleryLightboxPortalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label={photo.title || 'Photo preview'}
-      className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md"
+      className={`fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-6 bg-[#05030A]/90 backdrop-blur-xl transition-opacity duration-200 ${
+        visible ? 'opacity-100' : 'opacity-0'
+      }`}
       onClick={onClose}
     >
       <div
-        className="relative max-w-2xl w-full bg-[#120D1D] border border-amber-400/45 rounded-2xl overflow-hidden shadow-[0_0_50px_rgba(255,153,0,0.25)] p-4 sm:p-6 space-y-4"
+        className={`relative w-full max-w-4xl overflow-hidden rounded-3xl border border-white/12 bg-[#0C0816]/95 shadow-[0_30px_100px_rgba(0,0,0,0.85),0_0_60px_rgba(126,34,206,0.18)] transition-all duration-300 ease-out ${
+          visible ? 'scale-100 translate-y-0 opacity-100' : 'scale-95 translate-y-3 opacity-0'
+        }`}
         onClick={(e) => e.stopPropagation()}
       >
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close photo preview"
-          className="absolute top-4 right-4 z-10 p-2 rounded-full bg-[#1F1530] border border-white/10 text-[#A89DB5] hover:text-white transition-colors"
-        >
-          <X className="w-4 h-4" />
-        </button>
-
-        <div className="relative aspect-[16/10] w-full rounded-xl overflow-hidden bg-black">
+        {/* Full-Bleed Cinema Photo Stage */}
+        <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#06030C]">
+          {/* Ambient blurred background for portrait shots */}
           <Image
+            src={photo.src}
+            alt=""
+            fill
+            sizes="100vw"
+            aria-hidden="true"
+            className="object-cover scale-110 blur-3xl opacity-35 pointer-events-none"
+          />
+
+          <Image
+            key={photo.src}
             src={photo.src}
             alt={photo.alt || photo.title || 'Selected photo'}
             fill
-            sizes="(max-width: 768px) 100vw, 680px"
-            className="object-contain"
+            sizes="(max-width: 768px) 100vw, 900px"
+            className="object-contain transition-opacity duration-300"
           />
-        </div>
 
-        <div className="flex items-start justify-between gap-4">
-          <div className="space-y-1.5 min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="text-[10px] font-mono font-semibold px-2.5 py-0.5 rounded-full bg-[#2A1642] border border-purple-500/40 text-amber-300">
+          {/* Top Floating Bar */}
+          <div className="absolute inset-x-0 top-0 flex items-center justify-between p-3 sm:p-4 bg-gradient-to-b from-black/70 to-transparent">
+            <div className="inline-flex items-center gap-2 rounded-full border border-white/12 bg-[#120D1D]/80 px-3 py-1 backdrop-blur-md">
+              <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+              <span className="font-mono text-[11px] font-semibold text-amber-300">
                 {eventName}
               </span>
-              <span className="text-[10px] font-mono text-[#A89DB5]">
+              <span className="text-white/25 font-mono text-[11px]">·</span>
+              <span className="font-mono text-[11px] text-white/80">
                 {currentNum} / {totalNum}
               </span>
             </div>
-            <h3 className="text-base sm:text-lg font-bold text-white">
-              {photo.title || 'Student Builder Event'}
-            </h3>
-            {photo.desc && (
-              <p className="text-xs text-[#A89DB5] leading-relaxed">{photo.desc}</p>
-            )}
-            {photo.location && (
-              <p className="text-xs font-mono text-amber-300 flex items-center gap-1.5 pt-1">
-                <MapPin className="w-3.5 h-3.5 text-amber-400" />
-                <span>{photo.location}</span>
-              </p>
-            )}
+
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close photo preview"
+              className="p-2 rounded-full border border-white/15 bg-[#120D1D]/80 text-white/80 hover:border-amber-400/60 hover:text-white backdrop-blur-md transition-colors cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
 
+          {/* Floating Prev / Next Controls */}
           {photos.length > 1 && (
-            <div className="flex items-center gap-1.5 shrink-0 pt-1">
+            <>
               <button
                 type="button"
                 aria-label="Previous photo"
                 onClick={() => onChangeIndex((selectedIndex - 1 + photos.length) % photos.length)}
-                className="p-2 rounded-lg bg-[#1F1530] border border-white/10 text-[#CFC5DC] hover:border-amber-400/50 hover:text-white transition-colors"
+                className="absolute left-3 sm:left-4 top-1/2 -translate-y-1/2 p-2.5 rounded-full border border-white/15 bg-[#120D1D]/75 text-white/85 hover:border-amber-400/70 hover:bg-[#1F1530] hover:text-white backdrop-blur-md transition-all cursor-pointer"
               >
-                <ChevronLeft className="w-4 h-4" />
+                <ChevronLeft className="w-5 h-5" />
               </button>
               <button
                 type="button"
                 aria-label="Next photo"
                 onClick={() => onChangeIndex((selectedIndex + 1) % photos.length)}
-                className="p-2 rounded-lg bg-[#1F1530] border border-white/10 text-[#CFC5DC] hover:border-amber-400/50 hover:text-white transition-colors"
+                className="absolute right-3 sm:right-4 top-1/2 -translate-y-1/2 p-2.5 rounded-full border border-white/15 bg-[#120D1D]/75 text-white/85 hover:border-amber-400/70 hover:bg-[#1F1530] hover:text-white backdrop-blur-md transition-all cursor-pointer"
               >
-                <ChevronRight className="w-4 h-4" />
+                <ChevronRight className="w-5 h-5" />
               </button>
-            </div>
+            </>
           )}
+
+          {/* Bottom Caption Overlay */}
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#090611] via-[#090611]/70 to-transparent px-4 sm:px-6 pt-10 pb-3.5">
+            <h3 className="text-base sm:text-xl font-bold text-white leading-snug">
+              {shortTitle}
+            </h3>
+            {photo.desc && (
+              <p className="mt-1 text-xs text-[#CFC5DC] line-clamp-2 max-w-2xl">{photo.desc}</p>
+            )}
+            {photo.location && (
+              <p className="mt-1.5 text-[11px] font-mono text-amber-300 flex items-center gap-1.5">
+                <MapPin className="w-3.5 h-3.5 text-amber-400" />
+                <span>{photo.location}</span>
+              </p>
+            )}
+          </div>
         </div>
+
+        {/* Mini Filmstrip Inside Viewer for Instant Jumping */}
+        {photos.length > 1 && (
+          <div className="flex items-center gap-2 overflow-x-auto px-4 py-3 bg-[#090611] border-t border-white/10">
+            {photos.map((p, idx) => {
+              const isCurrent = idx === selectedIndex;
+              return (
+                <button
+                  key={`${p.src}-${idx}`}
+                  ref={(el) => {
+                    thumbRefs.current[idx] = el;
+                  }}
+                  type="button"
+                  onClick={() => onChangeIndex(idx)}
+                  aria-label={p.title || `View photo ${idx + 1}`}
+                  className={`relative flex-none w-16 aspect-[4/3] rounded-lg overflow-hidden border transition-all cursor-pointer ${
+                    isCurrent
+                      ? 'border-amber-400 opacity-100 scale-105 shadow-[0_0_12px_rgba(251,191,36,0.3)]'
+                      : 'border-white/10 opacity-45 hover:opacity-85'
+                  }`}
+                >
+                  <Image src={p.src} alt="" fill sizes="64px" className="object-cover" />
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>,
     document.body,

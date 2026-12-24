@@ -28,6 +28,7 @@ export const GlobeGalleryDesktop: React.FC<GlobeGalleryDesktopProps> = ({
 
   const [stageSize, setStageSize] = useState({ width: 960, height: 600 });
   const [activeIndex, setActiveIndex] = useState(0);
+  const [selectedEventKey, setSelectedEventKey] = useState<string | null>(null);
 
   useEffect(() => {
     const el = rootRef.current;
@@ -72,6 +73,19 @@ export const GlobeGalleryDesktop: React.FC<GlobeGalleryDesktopProps> = ({
     return map;
   }, [nodes]);
 
+  const eventFilters = useMemo(() => {
+    const seen = new Map<string, { key: string; label: string; count: number }>();
+    nodes.forEach((n) => {
+      const existing = seen.get(n.eventKey);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        seen.set(n.eventKey, { key: n.eventKey, label: n.eventName, count: 1 });
+      }
+    });
+    return seen.size > 1 ? Array.from(seen.values()) : [];
+  }, [nodes]);
+
   const metrics = useMemo(
     () => computeSphereMetrics(stageSize.width, stageSize.height, photos.length),
     [stageSize.width, stageSize.height, photos.length],
@@ -93,6 +107,7 @@ export const GlobeGalleryDesktop: React.FC<GlobeGalleryDesktopProps> = ({
     eventGroups,
     stageSize,
     metrics,
+    selectedEventKey,
     isPausedByModal: isModalOpen,
     onActiveIndexChange: setActiveIndex,
   });
@@ -117,6 +132,43 @@ export const GlobeGalleryDesktop: React.FC<GlobeGalleryDesktopProps> = ({
       onMouseUp={handlePointerUp}
       onMouseLeave={handleStageLeave}
     >
+      {/* Top-Left Interactive Event Constellation Filter Pills */}
+      {eventFilters.length > 0 && (
+        <div
+          className="absolute top-4 left-4 z-[120] flex flex-wrap items-center gap-1.5 max-w-[52%]"
+          onMouseDown={(e) => e.stopPropagation()}
+        >
+          <button
+            type="button"
+            onClick={() => setSelectedEventKey(null)}
+            className={`rounded-full px-2.5 py-1 font-mono text-[10px] transition-all border backdrop-blur-md cursor-pointer ${
+              selectedEventKey === null
+                ? 'bg-[#FBBF24]/15 border-[#FBBF24]/70 text-[#FDE68A]'
+                : 'bg-[#120D1D]/85 border-white/10 text-[#A89DB5] hover:border-white/25 hover:text-white'
+            }`}
+          >
+            All
+          </button>
+          {eventFilters.map((ev) => {
+            const isActive = selectedEventKey === ev.key;
+            return (
+              <button
+                key={ev.key}
+                type="button"
+                onClick={() => setSelectedEventKey(isActive ? null : ev.key)}
+                className={`rounded-full px-2.5 py-1 font-mono text-[10px] transition-all border backdrop-blur-md cursor-pointer ${
+                  isActive
+                    ? 'bg-[#FBBF24]/15 border-[#FBBF24]/70 text-[#FDE68A] shadow-[0_0_14px_rgba(251,191,36,0.2)]'
+                    : 'bg-[#120D1D]/85 border-white/10 text-[#A89DB5] hover:border-white/25 hover:text-white'
+                }`}
+              >
+                {ev.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {/* Top-Right Live Event & Index Pill */}
       {activeNode && (
         <div className="pointer-events-none absolute top-4 right-4 z-[120] max-w-[46%]">

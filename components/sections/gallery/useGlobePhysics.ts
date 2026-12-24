@@ -20,6 +20,7 @@ interface UseGlobePhysicsOptions {
   eventGroups: Map<string, number[]>;
   stageSize: { width: number; height: number };
   metrics: { radius: number; cardWidth: number; cardHeight: number; perspective: number };
+  selectedEventKey: string | null;
   isPausedByModal: boolean;
   onActiveIndexChange: (index: number) => void;
 }
@@ -36,6 +37,7 @@ export function useGlobePhysics({
   eventGroups,
   stageSize,
   metrics,
+  selectedEventKey,
   isPausedByModal,
   onActiveIndexChange,
 }: UseGlobePhysicsOptions) {
@@ -59,7 +61,14 @@ export function useGlobePhysics({
 
   const timeRef = useRef<number>(0);
   const lastActiveIdxRef = useRef<number>(0);
+  const selectedEventRef = useRef<string | null>(selectedEventKey);
   const pausedByModalRef = useRef(isPausedByModal);
+  useEffect(() => {
+    selectedEventRef.current = selectedEventKey;
+    if (stateRef.current.hoveredIndex === null) {
+      stateRef.current.activeEventKey = selectedEventKey;
+    }
+  }, [selectedEventKey]);
   useEffect(() => {
     pausedByModalRef.current = isPausedByModal;
   }, [isPausedByModal]);
@@ -89,6 +98,23 @@ export function useGlobePhysics({
 
       const cx = width * 0.5;
       const cy = height * 0.5;
+
+      // 0. Volumetric atmospheric planet halo
+      const haloGrad = ctx.createRadialGradient(
+        cx - metrics.radius * 0.25,
+        cy - metrics.radius * 0.25,
+        metrics.radius * 0.15,
+        cx,
+        cy,
+        metrics.radius * 1.15,
+      );
+      haloGrad.addColorStop(0, 'rgba(139, 92, 246, 0.16)');
+      haloGrad.addColorStop(0.6, 'rgba(110, 68, 255, 0.07)');
+      haloGrad.addColorStop(1, 'rgba(9, 6, 17, 0)');
+      ctx.fillStyle = haloGrad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, metrics.radius * 1.15, 0, Math.PI * 2);
+      ctx.fill();
 
       // 1. Subtle rotating outer orbital ticks & dashed ring
       const outerR = metrics.radius * 1.14;
@@ -162,11 +188,11 @@ export function useGlobePhysics({
         ctx.fill();
       }
 
-      // 5. Project all photo card anchors slightly inside the dotted outer shell
+      // 5. Project all photo card anchors inside the dotted outer shell
       for (let i = 0; i < nodes.length; i++) {
         const node = nodes[i];
         rotateVec3(node.basePos, s.rotX, s.rotY, tempVec);
-        projectPoint(tempVec, metrics.radius * 0.94, metrics.perspective, node.projected);
+        projectPoint(tempVec, metrics.radius * 0.96, metrics.perspective, node.projected);
       }
 
       // 6. Flowing, animated SAME-EVENT constellation threads on hover
@@ -220,23 +246,24 @@ export function useGlobePhysics({
             }
             ctx.stroke();
 
-            // Flowing energy light packet traveling along the thread
+            // Dual flowing energy light packets traveling along the thread
             if (easeProg > 0.35) {
-              const flowU = ((t * 0.55 + g * 0.17) % 1) * easeProg;
-              const invF = 1 - flowU;
-              const fx = invF * invF * ax + 2 * invF * flowU * ctrlX + flowU * flowU * sx;
-              const fy = invF * invF * ay + 2 * invF * flowU * ctrlY + flowU * flowU * sy;
+              for (let pkt = 0; pkt < 2; pkt++) {
+                const flowU = ((t * 0.52 + g * 0.17 + pkt * 0.5) % 1) * easeProg;
+                const invF = 1 - flowU;
+                const fx = invF * invF * ax + 2 * invF * flowU * ctrlX + flowU * flowU * sx;
+                const fy = invF * invF * ay + 2 * invF * flowU * ctrlY + flowU * flowU * sy;
 
-              ctx.fillStyle = `rgba(253, 230, 138, ${(0.95 * s.eventPulse).toFixed(3)})`;
-              ctx.beginPath();
-              ctx.arc(fx, fy, 2.6, 0, Math.PI * 2);
-              ctx.fill();
+                ctx.fillStyle = `rgba(253, 230, 138, ${(0.95 * s.eventPulse).toFixed(3)})`;
+                ctx.beginPath();
+                ctx.arc(fx, fy, 2.5, 0, Math.PI * 2);
+                ctx.fill();
 
-              // Soft outer glow around the traveling packet
-              ctx.fillStyle = `rgba(251, 191, 36, ${(0.28 * s.eventPulse).toFixed(3)})`;
-              ctx.beginPath();
-              ctx.arc(fx, fy, 6.5, 0, Math.PI * 2);
-              ctx.fill();
+                ctx.fillStyle = `rgba(251, 191, 36, ${(0.28 * s.eventPulse).toFixed(3)})`;
+                ctx.beginPath();
+                ctx.arc(fx, fy, 6.5, 0, Math.PI * 2);
+                ctx.fill();
+              }
             }
 
             // Pulsing halo ring at sibling node once thread arrives
@@ -281,8 +308,8 @@ export function useGlobePhysics({
       const isSibling = s.activeEventKey !== null && node.eventKey === s.activeEventKey;
       const hasFilter = s.activeEventKey !== null;
 
-      let cardScale = 0.54 + p.depth * 0.48;
-      let opacity = 0.18 + p.depth * 0.82;
+      let cardScale = 0.58 + p.depth * 0.56;
+      let opacity = 0.2 + p.depth * 0.8;
       let stateAttr: 'idle' | 'hovered' | 'sibling' | 'dimmed' = 'idle';
 
       if (hasFilter) {
@@ -432,7 +459,7 @@ export function useGlobePhysics({
     s.isCursorInside = false;
     s.isDragging = false;
     s.hoveredIndex = null;
-    s.activeEventKey = null;
+    s.activeEventKey = selectedEventRef.current;
     s.targetTiltX = 0.14;
     s.targetTiltY = 0;
   }, []);
@@ -441,7 +468,8 @@ export function useGlobePhysics({
     (index: number | null) => {
       const s = stateRef.current;
       s.hoveredIndex = index;
-      s.activeEventKey = index !== null && nodes[index] ? nodes[index].eventKey : null;
+      s.activeEventKey =
+        index !== null && nodes[index] ? nodes[index].eventKey : selectedEventRef.current;
       if (index !== null) {
         lastActiveIdxRef.current = index;
         onActiveIndexChange(index);
