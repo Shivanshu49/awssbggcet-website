@@ -25,9 +25,10 @@ export const GlobeGalleryDesktop: React.FC<GlobeGalleryDesktopProps> = ({
   const rootRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const cardRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const activeCounterRef = useRef<HTMLSpanElement>(null);
+  const activeTitleRef = useRef<HTMLSpanElement>(null);
 
   const [stageSize, setStageSize] = useState({ width: 960, height: 600 });
-  const [activeIndex, setActiveIndex] = useState(0);
   const [selectedEventKey, setSelectedEventKey] = useState<string | null>(null);
 
   useEffect(() => {
@@ -102,6 +103,8 @@ export const GlobeGalleryDesktop: React.FC<GlobeGalleryDesktopProps> = ({
     rootRef,
     canvasRef,
     cardRefs,
+    activeCounterRef,
+    activeTitleRef,
     nodes,
     lattice,
     eventGroups,
@@ -109,11 +112,9 @@ export const GlobeGalleryDesktop: React.FC<GlobeGalleryDesktopProps> = ({
     metrics,
     selectedEventKey,
     isPausedByModal: isModalOpen,
-    onActiveIndexChange: setActiveIndex,
   });
 
-  const activeNode = nodes[activeIndex] ?? nodes[0];
-  const activeNum = String((activeNode?.index ?? 0) + 1).padStart(2, '0');
+  const initialNode = nodes[0];
   const totalNum = String(photos.length).padStart(2, '0');
 
   return (
@@ -169,20 +170,20 @@ export const GlobeGalleryDesktop: React.FC<GlobeGalleryDesktopProps> = ({
         </div>
       )}
 
-      {/* Top-Right Live Event & Index Pill */}
-      {activeNode && (
+      {/* Top-Right Live Event & Index Pill (mutated via refs for 0 re-renders) */}
+      {initialNode && (
         <div className="pointer-events-none absolute top-4 right-4 z-[120] max-w-[46%]">
           <div className="inline-flex items-center gap-2 truncate rounded-full border border-white/10 bg-[#120D1D]/85 px-3 py-1.5 font-mono text-[11px] text-white/90 backdrop-blur-md">
             <span className="relative flex h-2 w-2 shrink-0">
               <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400 opacity-65" />
               <span className="relative inline-flex h-2 w-2 rounded-full bg-amber-400" />
             </span>
-            <span className="shrink-0 text-amber-300">
-              {activeNum} / {totalNum}
+            <span ref={activeCounterRef} className="shrink-0 text-amber-300">
+              01 / {totalNum}
             </span>
             <span className="text-white/25">·</span>
-            <span className="truncate">
-              {activeNode.eventName} — {activeNode.shortTitle}
+            <span ref={activeTitleRef} className="truncate">
+              {initialNode.eventName} — {initialNode.shortTitle}
             </span>
           </div>
         </div>

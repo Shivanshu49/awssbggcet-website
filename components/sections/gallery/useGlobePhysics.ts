@@ -15,6 +15,8 @@ interface UseGlobePhysicsOptions {
   rootRef: React.RefObject<HTMLDivElement | null>;
   canvasRef: React.RefObject<HTMLCanvasElement | null>;
   cardRefs: React.MutableRefObject<(HTMLDivElement | null)[]>;
+  activeCounterRef: React.RefObject<HTMLSpanElement | null>;
+  activeTitleRef: React.RefObject<HTMLSpanElement | null>;
   nodes: CardNode[];
   lattice: LatticeDot[];
   eventGroups: Map<string, number[]>;
@@ -22,7 +24,6 @@ interface UseGlobePhysicsOptions {
   metrics: { radius: number; cardWidth: number; cardHeight: number; perspective: number };
   selectedEventKey: string | null;
   isPausedByModal: boolean;
-  onActiveIndexChange: (index: number) => void;
 }
 
 const DRAG_CLICK_THRESHOLD_PX = 6;
@@ -33,6 +34,8 @@ export function useGlobePhysics({
   rootRef,
   canvasRef,
   cardRefs,
+  activeCounterRef,
+  activeTitleRef,
   nodes,
   lattice,
   eventGroups,
@@ -40,7 +43,6 @@ export function useGlobePhysics({
   metrics,
   selectedEventKey,
   isPausedByModal,
-  onActiveIndexChange,
 }: UseGlobePhysicsOptions) {
   const stateRef = useRef<GlobePhysicsState>({
     rotX: 0.14,
@@ -63,7 +65,9 @@ export function useGlobePhysics({
   // Smooth spring-damped cursor parallax offsets (separate from base spin so cursor never fights drag)
   const leanRef = useRef({ x: 0, y: 0 });
   const timeRef = useRef<number>(0);
-  const lastActiveIdxRef = useRef<number>(0);
+  // Pre-allocated scratch buffers so rAF produces zero per-frame GC allocations
+  const dotScreenRef = useRef<{ x: number; y: number; depth: number; size: number; alpha: number }[]>([]);
+  const totalNumStr = String(nodes.length).padStart(2, '0');
   // Deterministic deep-space background stars (normalized 0..1)
   const bgStarsRef = useRef(
     Array.from({ length: 56 }, (_, i) => ({
@@ -74,6 +78,7 @@ export function useGlobePhysics({
       amber: i % 9 === 0,
     })),
   );
+  const lastActiveIdxRef = useRef<number>(-1);
   const selectedEventRef = useRef<string | null>(selectedEventKey);
   const pausedByModalRef = useRef(isPausedByModal);
 
@@ -188,22 +193,26 @@ export function useGlobePhysics({
         ctx.restore();
       }
 
-      // 2. Project spinning geodesic lattice dots
-      const dotScreen: { x: number; y: number; depth: number; size: number; alpha: number }[] =
-        new Array(lattice.length);
+      // 2. Project spinning geodesic lattice dots (zero-allocation in-place update)
+      const dotScreen = dotScreenRef.current;
+      if (dotScreen.length !== lattice.length) {
+        dotScreen.length = lattice.length;
+        for (let i = 0; i < lattice.length; i++) {
+          dotScreen[i] = { x: 0, y: 0, depth: 0, size: 1, alpha: 0.3 };
+        }
+      }
 
       for (let i = 0; i < lattice.length; i++) {
         const dot = lattice[i];
         rotateVec3(dot.basePos, effectiveRotX, effectiveRotY, tempVec);
         projectPoint(tempVec, metrics.radius * 1.08, metrics.perspective, projScratch);
         const shimmer = 0.78 + 0.22 * Math.sin(t * 1.5 + i * 0.35);
-        dotScreen[i] = {
-          x: cx + projScratch.x,
-          y: cy + projScratch.y,
-          depth: projScratch.depth,
-          size: dot.size * (0.62 + projScratch.depth * 0.55),
-          alpha: dot.alpha * (0.16 + projScratch.depth * 0.84) * shimmer,
-        };
+        const outDot = dotScreen[i];
+        outDot.x = cx + projScratch.x;
+        outDot.y = cy + projScratch.y;
+        outDot.depth = projScratch.depth;
+        outDot.size = dot.size * (0.62 + projScratch.depth * 0.55);
+        outDot.alpha = dot.alpha * (0.16 + projScratch.depth * 0.84) * shimmer;
       }
 
       // 3. Faint geodesic wireframe lines
@@ -269,39 +278,34 @@ export function useGlobePhysics({
             const ctrlX = midX + (midX - cx) * 0.14;
             const ctrlY = midY + (midY - cy) * 0.14;
 
-            const steps = 16;
-            const maxStep = Math.max(1, Math.round(steps * easeProg));
-
+            // Continuous sub-pixel Bezier curve sampling up to exact `easeProg`
+            const steps = 20;
             const grad = ctx.createLinearGradient(ax, ay, sx, sy);
             grad.addColorStop(0, `rgba(251, 191, 36, ${(0.9 * s.eventPulse).toFixed(3)})`);
             grad.addColorStop(0.55, `rgba(245, 158, 11, ${(0.75 * s.eventPulse).toFixed(3)})`);
             grad.addColorStop(1, `rgba(167, 139, 250, ${(0.68 * s.eventPulse).toFixed(3)})`);
 
+            const tracePartialCurve = () => {
+              ctx.beginPath();
+              ctx.moveTo(ax, ay);
+              for (let st = 1; st <= steps; st++) {
+                const u = (st / steps) * easeProg;
+                const inv = 1 - u;
+                const px = inv * inv * ax + 2 * inv * u * ctrlX + u * u * sx;
+                const py = inv * inv * ay + 2 * inv * u * ctrlY + u * u * sy;
+                ctx.lineTo(px, py);
+              }
+            };
+
             // Soft outer glow stroke + crisp gradient core stroke
+            tracePartialCurve();
             ctx.strokeStyle = `rgba(245, 158, 11, ${(0.18 * s.eventPulse).toFixed(3)})`;
             ctx.lineWidth = 5.5;
-            ctx.beginPath();
-            ctx.moveTo(ax, ay);
-            for (let st = 1; st <= maxStep; st++) {
-              const u = (st / steps) * easeProg;
-              const inv = 1 - u;
-              const px = inv * inv * ax + 2 * inv * u * ctrlX + u * u * sx;
-              const py = inv * inv * ay + 2 * inv * u * ctrlY + u * u * sy;
-              ctx.lineTo(px, py);
-            }
             ctx.stroke();
 
+            tracePartialCurve();
             ctx.strokeStyle = grad;
             ctx.lineWidth = 1.65;
-            ctx.beginPath();
-            ctx.moveTo(ax, ay);
-            for (let st = 1; st <= maxStep; st++) {
-              const u = (st / steps) * easeProg;
-              const inv = 1 - u;
-              const px = inv * inv * ax + 2 * inv * u * ctrlX + u * u * sx;
-              const py = inv * inv * ay + 2 * inv * u * ctrlY + u * u * sy;
-              ctx.lineTo(px, py);
-            }
             ctx.stroke();
 
             if (easeProg > 0.35) {
@@ -402,9 +406,28 @@ export function useGlobePhysics({
     const discreteActive = s.hoveredIndex !== null ? s.hoveredIndex : frontIdx;
     if (discreteActive !== lastActiveIdxRef.current) {
       lastActiveIdxRef.current = discreteActive;
-      onActiveIndexChange(discreteActive);
+      const activeNode = nodes[discreteActive];
+      if (activeNode) {
+        if (activeCounterRef.current) {
+          activeCounterRef.current.textContent = `${String(discreteActive + 1).padStart(2, '0')} / ${totalNumStr}`;
+        }
+        if (activeTitleRef.current) {
+          activeTitleRef.current.textContent = `${activeNode.eventName} — ${activeNode.shortTitle}`;
+        }
+      }
     }
-  }, [canvasRef, cardRefs, eventGroups, lattice, metrics, nodes, onActiveIndexChange, stageSize]);
+  }, [
+    activeCounterRef,
+    activeTitleRef,
+    canvasRef,
+    cardRefs,
+    eventGroups,
+    lattice,
+    metrics,
+    nodes,
+    stageSize,
+    totalNumStr,
+  ]);
 
   // Delta-time normalized rAF loop (silky across 60Hz, 120Hz, 144Hz displays)
   useEffect(() => {
@@ -533,12 +556,8 @@ export function useGlobePhysics({
       s.hoveredIndex = index;
       s.activeEventKey =
         index !== null && nodes[index] ? nodes[index].eventKey : selectedEventRef.current;
-      if (index !== null) {
-        lastActiveIdxRef.current = index;
-        onActiveIndexChange(index);
-      }
     },
-    [nodes, onActiveIndexChange],
+    [nodes],
   );
 
   const canClickCard = useCallback(() => {
