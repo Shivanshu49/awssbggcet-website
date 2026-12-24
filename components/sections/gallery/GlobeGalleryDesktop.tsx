@@ -119,10 +119,10 @@ export const GlobeGalleryDesktop: React.FC<GlobeGalleryDesktopProps> = ({
   return (
     <div
       ref={rootRef}
-      className="relative isolate z-0 w-full h-[580px] lg:h-[620px] rounded-3xl border border-white/[0.08] overflow-hidden select-none contain-[layout_style_paint] cursor-grab active:cursor-grabbing"
+      className="relative isolate z-0 w-full h-[580px] lg:h-[620px] rounded-3xl border border-white/[0.08] ring-1 ring-inset ring-white/[0.05] overflow-hidden select-none contain-[layout_style_paint] cursor-grab active:cursor-grabbing shadow-[0_24px_80px_rgba(0,0,0,0.6)]"
       style={{
         background:
-          'radial-gradient(circle at 50% 50%, rgba(110, 68, 255, 0.14) 0%, rgba(14, 10, 25, 0.96) 52%, #090611 100%)',
+          'radial-gradient(circle at 50% 48%, rgba(110, 68, 255, 0.16) 0%, rgba(14, 10, 25, 0.96) 54%, #080510 100%)',
       }}
       onMouseDown={(e) => handlePointerDown(e.clientX, e.clientY)}
       onMouseMove={(e) => {
@@ -173,7 +173,10 @@ export const GlobeGalleryDesktop: React.FC<GlobeGalleryDesktopProps> = ({
       {activeNode && (
         <div className="pointer-events-none absolute top-4 right-4 z-[120] max-w-[46%]">
           <div className="inline-flex items-center gap-2 truncate rounded-full border border-white/10 bg-[#120D1D]/85 px-3 py-1.5 font-mono text-[11px] text-white/90 backdrop-blur-md">
-            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400" />
+            <span className="relative flex h-2 w-2 shrink-0">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400 opacity-65" />
+              <span className="relative inline-flex h-2 w-2 rounded-full bg-amber-400" />
+            </span>
             <span className="shrink-0 text-amber-300">
               {activeNum} / {totalNum}
             </span>
@@ -239,6 +242,8 @@ export const GlobeGalleryDesktop: React.FC<GlobeGalleryDesktopProps> = ({
                 sizes="156px"
                 className="pointer-events-none object-cover transition-transform duration-300 group-data-[state=hovered]:scale-105"
               />
+              {/* Subtle Glass Sheen Highlight */}
+              <div className="pointer-events-none absolute inset-0 bg-gradient-to-br from-white/15 via-transparent to-black/25 opacity-70" />
               {/* Subtle Corner Target Reticle on Hovered Card */}
               <div className="pointer-events-none absolute inset-1.5 opacity-0 transition-opacity duration-200 group-data-[state=hovered]:opacity-100">
                 <span className="absolute top-0 left-0 h-2 w-2 border-t border-l border-amber-300/90" />

@@ -64,6 +64,16 @@ export function useGlobePhysics({
   const leanRef = useRef({ x: 0, y: 0 });
   const timeRef = useRef<number>(0);
   const lastActiveIdxRef = useRef<number>(0);
+  // Deterministic deep-space background stars (normalized 0..1)
+  const bgStarsRef = useRef(
+    Array.from({ length: 56 }, (_, i) => ({
+      nx: ((Math.sin(i * 127.1 + 31.7) * 43758.5453) % 1 + 1) % 1,
+      ny: ((Math.sin(i * 269.5 + 183.3) * 43758.5453) % 1 + 1) % 1,
+      size: 0.6 + (i % 3) * 0.35,
+      phase: i * 0.9,
+      amber: i % 9 === 0,
+    })),
+  );
   const selectedEventRef = useRef<string | null>(selectedEventKey);
   const pausedByModalRef = useRef(isPausedByModal);
 
@@ -107,46 +117,76 @@ export function useGlobePhysics({
       const cx = width * 0.5;
       const cy = height * 0.5;
 
-      // 0. Volumetric atmospheric planet halo
+      // -1. Deep-space twinkling starfield
+      const stars = bgStarsRef.current;
+      for (let i = 0; i < stars.length; i++) {
+        const st = stars[i];
+        const tw = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(t * 1.4 + st.phase));
+        ctx.fillStyle = st.amber
+          ? `rgba(251, 191, 36, ${(0.35 * tw).toFixed(3)})`
+          : `rgba(216, 180, 254, ${(0.32 * tw).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(st.nx * width, st.ny * height, st.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 0. Volumetric atmospheric planet halo + Fresnel rim glow
       const haloGrad = ctx.createRadialGradient(
         cx - metrics.radius * 0.25,
         cy - metrics.radius * 0.25,
         metrics.radius * 0.15,
         cx,
         cy,
-        metrics.radius * 1.15,
+        metrics.radius * 1.18,
       );
-      haloGrad.addColorStop(0, 'rgba(139, 92, 246, 0.17)');
-      haloGrad.addColorStop(0.6, 'rgba(110, 68, 255, 0.07)');
+      haloGrad.addColorStop(0, 'rgba(139, 92, 246, 0.19)');
+      haloGrad.addColorStop(0.55, 'rgba(110, 68, 255, 0.09)');
+      haloGrad.addColorStop(0.88, 'rgba(245, 158, 11, 0.04)');
       haloGrad.addColorStop(1, 'rgba(9, 6, 17, 0)');
       ctx.fillStyle = haloGrad;
       ctx.beginPath();
-      ctx.arc(cx, cy, metrics.radius * 1.15, 0, Math.PI * 2);
+      ctx.arc(cx, cy, metrics.radius * 1.18, 0, Math.PI * 2);
       ctx.fill();
 
-      // 1. Subtle rotating outer orbital dashed ring & dual satellite pips
-      const outerR = metrics.radius * 1.14;
-      ctx.save();
-      ctx.translate(cx, cy);
-      ctx.rotate(t * 0.055);
-      ctx.strokeStyle = 'rgba(167, 139, 250, 0.14)';
-      ctx.lineWidth = 1;
-      ctx.setLineDash([4, 10]);
+      // Subtle Fresnel sphere rim
+      ctx.strokeStyle = 'rgba(167, 139, 250, 0.12)';
+      ctx.lineWidth = 1.2;
       ctx.beginPath();
-      ctx.arc(0, 0, outerR, 0, Math.PI * 2);
+      ctx.arc(cx, cy, metrics.radius * 1.08, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.setLineDash([]);
 
-      for (let p = 0; p < 2; p++) {
-        const ang = p * Math.PI + t * 0.2;
-        const sx = Math.cos(ang) * outerR;
-        const sy = Math.sin(ang) * outerR;
-        ctx.fillStyle = p === 0 ? 'rgba(251, 191, 36, 0.75)' : 'rgba(167, 139, 250, 0.7)';
+      // 1. Dual 3D-tilted gyroscope orbital rings + gliding satellite nodes
+      const gyroConfigs = [
+        { rx: metrics.radius * 1.26, ry: metrics.radius * 0.38, tilt: -0.34, speed: 0.24, color: '167, 139, 250', nodeColor: '251, 191, 36' },
+        { rx: metrics.radius * 1.18, ry: metrics.radius * 0.32, tilt: 0.42, speed: -0.18, color: '245, 158, 11', nodeColor: '196, 181, 253' },
+      ];
+      for (let g = 0; g < gyroConfigs.length; g++) {
+        const gc = gyroConfigs[g];
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(gc.tilt);
+        ctx.strokeStyle = `rgba(${gc.color}, 0.13)`;
+        ctx.lineWidth = 0.9;
+        ctx.setLineDash([3, 9]);
         ctx.beginPath();
-        ctx.arc(sx, sy, 2.2, 0, Math.PI * 2);
+        ctx.ellipse(0, 0, gc.rx, gc.ry, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Orbiting luminous satellite pip
+        const ang = t * gc.speed + g * 2.1;
+        const px = Math.cos(ang) * gc.rx;
+        const py = Math.sin(ang) * gc.ry;
+        ctx.fillStyle = `rgba(${gc.nodeColor}, 0.22)`;
+        ctx.beginPath();
+        ctx.arc(px, py, 6, 0, Math.PI * 2);
         ctx.fill();
+        ctx.fillStyle = `rgba(${gc.nodeColor}, 0.85)`;
+        ctx.beginPath();
+        ctx.arc(px, py, 2.1, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
       }
-      ctx.restore();
 
       // 2. Project spinning geodesic lattice dots
       const dotScreen: { x: number; y: number; depth: number; size: number; alpha: number }[] =
@@ -237,8 +277,22 @@ export function useGlobePhysics({
             grad.addColorStop(0.55, `rgba(245, 158, 11, ${(0.75 * s.eventPulse).toFixed(3)})`);
             grad.addColorStop(1, `rgba(167, 139, 250, ${(0.68 * s.eventPulse).toFixed(3)})`);
 
+            // Soft outer glow stroke + crisp gradient core stroke
+            ctx.strokeStyle = `rgba(245, 158, 11, ${(0.18 * s.eventPulse).toFixed(3)})`;
+            ctx.lineWidth = 5.5;
+            ctx.beginPath();
+            ctx.moveTo(ax, ay);
+            for (let st = 1; st <= maxStep; st++) {
+              const u = (st / steps) * easeProg;
+              const inv = 1 - u;
+              const px = inv * inv * ax + 2 * inv * u * ctrlX + u * u * sx;
+              const py = inv * inv * ay + 2 * inv * u * ctrlY + u * u * sy;
+              ctx.lineTo(px, py);
+            }
+            ctx.stroke();
+
             ctx.strokeStyle = grad;
-            ctx.lineWidth = 1.75;
+            ctx.lineWidth = 1.65;
             ctx.beginPath();
             ctx.moveTo(ax, ay);
             for (let st = 1; st <= maxStep; st++) {
