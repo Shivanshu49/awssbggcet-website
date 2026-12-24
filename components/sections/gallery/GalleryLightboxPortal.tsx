@@ -21,6 +21,7 @@ export const GalleryLightboxPortal: React.FC<GalleryLightboxPortalProps> = ({
 }) => {
   const [mounted, setMounted] = useState(false);
   const [visible, setVisible] = useState(false);
+  const [imgReady, setImgReady] = useState(false);
   const thumbRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   useEffect(() => {
@@ -39,12 +40,20 @@ export const GalleryLightboxPortal: React.FC<GalleryLightboxPortalProps> = ({
   }, [isOpen]);
 
   useEffect(() => {
+    setImgReady(false);
+  }, [selectedIndex]);
+
+  useEffect(() => {
     if (!isOpen || selectedIndex === null) return;
     const el = thumbRefs.current[selectedIndex];
     if (el) {
       el.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
     }
   }, [isOpen, selectedIndex]);
+
+  useEffect(() => {
+    setImgReady(false);
+  }, [selectedIndex]);
 
   useEffect(() => {
     if (!isOpen || selectedIndex === null) return;
@@ -107,7 +116,10 @@ export const GalleryLightboxPortal: React.FC<GalleryLightboxPortalProps> = ({
             alt={photo.alt || photo.title || 'Selected photo'}
             fill
             sizes="(max-width: 768px) 100vw, 900px"
-            className="object-contain transition-opacity duration-300"
+            onLoad={() => setImgReady(true)}
+            className={`object-contain transition-all duration-300 ease-out ${
+              imgReady ? 'opacity-100 scale-100' : 'opacity-0 scale-[0.985]'
+            }`}
           />
 
           {/* Top Floating Bar */}

@@ -184,14 +184,6 @@ export const GlobeGalleryDesktop: React.FC<GlobeGalleryDesktopProps> = ({
         </div>
       </div>
 
-      {/* Subtle Right-Side Micro-Label */}
-      <div className="pointer-events-none absolute top-1/2 right-5 z-[120] -translate-y-1/2 hidden lg:flex items-center gap-1.5">
-        <span className="h-1 w-1 rounded-full bg-purple-400/50" />
-        <span className="font-mono text-[10px] tracking-[0.2em] text-purple-200/35 uppercase">
-          AWS SBG · GCET
-        </span>
-      </div>
-
       {/* Subtle Bottom Micro-Label */}
       <div className="pointer-events-none absolute inset-x-0 bottom-3.5 z-[120] flex justify-center">
         <span className="font-mono text-[10px] tracking-[0.22em] text-purple-200/35 uppercase">
