@@ -127,12 +127,13 @@ export function buildGeodesicLattice(maxNeighbors = 2): LatticeDot[] {
  */
 export function computeSphereMetrics(width: number, height: number, cardCount: number) {
   const minDim = Math.min(width, height);
-  const radius = Math.max(215, Math.min(282, minDim * 0.45));
+  // Sized so outer rings (1.14x) and polar cards fit inside the container with generous margin
+  const radius = Math.max(190, Math.min(244, minDim * 0.365));
 
-  const densityFactor = Math.max(0.82, Math.min(1.0, Math.sqrt(20 / Math.max(cardCount, 12))));
-  const cardWidth = Math.round(Math.max(112, Math.min(146, radius * 0.5 * densityFactor)));
+  const densityFactor = Math.max(0.84, Math.min(1.0, Math.sqrt(20 / Math.max(cardCount, 12))));
+  const cardWidth = Math.round(Math.max(106, Math.min(136, radius * 0.52 * densityFactor)));
   const cardHeight = Math.round(cardWidth * 0.72);
-  const perspective = radius * 2.95;
+  const perspective = radius * 3.1;
 
   return { radius, cardWidth, cardHeight, perspective };
 }

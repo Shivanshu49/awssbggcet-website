@@ -31,7 +31,7 @@ export const DomeGallery: React.FC<DomeGalleryProps> = ({ photos }) => {
       {useDesktopGlobe === null ? (
         <div
           aria-hidden="true"
-          className="w-full h-[300px] md:h-[580px] lg:h-[620px] rounded-3xl border border-white/[0.08] bg-[#090611] flex items-center justify-center"
+          className="w-full h-[300px] md:h-[620px] lg:h-[680px] rounded-3xl border border-white/[0.08] bg-[#090611] flex items-center justify-center"
         >
           <div className="h-24 w-24 rounded-full border border-purple-500/25 animate-pulse" />
         </div>

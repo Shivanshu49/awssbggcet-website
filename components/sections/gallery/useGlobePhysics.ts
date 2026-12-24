@@ -450,17 +450,17 @@ export function useGlobePhysics({
 
       const s = stateRef.current;
 
-      // Smooth spring slowdown when hovering or dragging
-      const targetSlow = s.hoveredIndex !== null || s.isDragging || pausedByModalRef.current ? 0.04 : 1.0;
-      const slowFactor = 1 - Math.exp(-6.5 * dt);
+      // Ultra-smooth slowdown when hovering or dragging (avoids abrupt start-stop jerks)
+      const targetSlow = s.hoveredIndex !== null || s.isDragging || pausedByModalRef.current ? 0.14 : 1.0;
+      const slowFactor = 1 - Math.exp(-3.4 * dt);
       s.hoverSlowdown += (targetSlow - s.hoverSlowdown) * slowFactor;
 
       const targetPulse = s.activeEventKey !== null ? 1.0 : 0.0;
       const pulseRate = targetPulse > s.eventPulse ? 3.8 : 6.0;
       s.eventPulse += (targetPulse - s.eventPulse) * (1 - Math.exp(-pulseRate * dt));
 
-      // Smooth cursor lean interpolation (never spins away, just feels tactile)
-      const leanRate = 1 - Math.exp(-4.5 * dt);
+      // Smooth cursor lean interpolation (calm, oil-damped feel)
+      const leanRate = 1 - Math.exp(-2.8 * dt);
       const goalLeanX = s.isCursorInside && !s.isDragging ? s.targetTiltX : 0;
       const goalLeanY = s.isCursorInside && !s.isDragging ? s.targetTiltY : 0;
       leanRef.current.x += (goalLeanX - leanRef.current.x) * leanRate;
@@ -469,8 +469,7 @@ export function useGlobePhysics({
       if (!s.isDragging) {
         if (!reducedMotion && !pausedByModalRef.current) {
           s.rotY += AUTO_SPIN_RAD_PER_SEC * s.hoverSlowdown * dt;
-          const breathPitch = 0.14 + Math.sin(timeRef.current * 0.45) * 0.04;
-          s.rotX += (breathPitch - s.rotX) * (1 - Math.exp(-1.5 * dt)) * s.hoverSlowdown;
+          s.rotX += (0.14 - s.rotX) * (1 - Math.exp(-1.6 * dt)) * s.hoverSlowdown;
         }
 
         // Frame-rate independent exponential inertia decay

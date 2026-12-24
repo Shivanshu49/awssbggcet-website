@@ -98,7 +98,7 @@ export const GlobeGalleryDesktop: React.FC<GlobeGalleryDesktopProps> = ({
   return (
     <div
       ref={rootRef}
-      className="relative isolate z-0 w-full h-[580px] lg:h-[620px] rounded-3xl border border-white/[0.08] ring-1 ring-inset ring-white/[0.05] overflow-hidden select-none contain-[layout_style_paint] cursor-grab active:cursor-grabbing shadow-[0_24px_80px_rgba(0,0,0,0.6)]"
+      className="relative isolate z-0 w-full h-[620px] lg:h-[680px] rounded-3xl border border-white/[0.08] ring-1 ring-inset ring-white/[0.05] overflow-hidden select-none contain-[layout_style_paint] cursor-grab active:cursor-grabbing shadow-[0_24px_80px_rgba(0,0,0,0.6)]"
       style={{
         background:
           'radial-gradient(circle at 50% 48%, rgba(110, 68, 255, 0.16) 0%, rgba(14, 10, 25, 0.96) 54%, #080510 100%)',
