@@ -25,11 +25,8 @@ export const GlobeGalleryDesktop: React.FC<GlobeGalleryDesktopProps> = ({
   const rootRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const cardRefs = useRef<(HTMLDivElement | null)[]>([]);
-  const activeCounterRef = useRef<HTMLSpanElement>(null);
-  const activeTitleRef = useRef<HTMLSpanElement>(null);
 
   const [stageSize, setStageSize] = useState({ width: 960, height: 600 });
-  const [selectedEventKey, setSelectedEventKey] = useState<string | null>(null);
 
   useEffect(() => {
     const el = rootRef.current;
@@ -74,19 +71,6 @@ export const GlobeGalleryDesktop: React.FC<GlobeGalleryDesktopProps> = ({
     return map;
   }, [nodes]);
 
-  const eventFilters = useMemo(() => {
-    const seen = new Map<string, { key: string; label: string; count: number }>();
-    nodes.forEach((n) => {
-      const existing = seen.get(n.eventKey);
-      if (existing) {
-        existing.count += 1;
-      } else {
-        seen.set(n.eventKey, { key: n.eventKey, label: n.eventName, count: 1 });
-      }
-    });
-    return seen.size > 1 ? Array.from(seen.values()) : [];
-  }, [nodes]);
-
   const metrics = useMemo(
     () => computeSphereMetrics(stageSize.width, stageSize.height, photos.length),
     [stageSize.width, stageSize.height, photos.length],
@@ -103,19 +87,13 @@ export const GlobeGalleryDesktop: React.FC<GlobeGalleryDesktopProps> = ({
     rootRef,
     canvasRef,
     cardRefs,
-    activeCounterRef,
-    activeTitleRef,
     nodes,
     lattice,
     eventGroups,
     stageSize,
     metrics,
-    selectedEventKey,
     isPausedByModal: isModalOpen,
   });
-
-  const initialNode = nodes[0];
-  const totalNum = String(photos.length).padStart(2, '0');
 
   return (
     <div
@@ -133,62 +111,6 @@ export const GlobeGalleryDesktop: React.FC<GlobeGalleryDesktopProps> = ({
       onMouseUp={handlePointerUp}
       onMouseLeave={handleStageLeave}
     >
-      {/* Top-Left Interactive Event Constellation Filter Pills */}
-      {eventFilters.length > 0 && (
-        <div
-          className="absolute top-4 left-4 z-[120] flex flex-wrap items-center gap-1.5 max-w-[52%]"
-          onMouseDown={(e) => e.stopPropagation()}
-        >
-          <button
-            type="button"
-            onClick={() => setSelectedEventKey(null)}
-            className={`rounded-full px-2.5 py-1 font-mono text-[10px] transition-all border backdrop-blur-md cursor-pointer ${
-              selectedEventKey === null
-                ? 'bg-[#FBBF24]/15 border-[#FBBF24]/70 text-[#FDE68A]'
-                : 'bg-[#120D1D]/85 border-white/10 text-[#A89DB5] hover:border-white/25 hover:text-white'
-            }`}
-          >
-            All
-          </button>
-          {eventFilters.map((ev) => {
-            const isActive = selectedEventKey === ev.key;
-            return (
-              <button
-                key={ev.key}
-                type="button"
-                onClick={() => setSelectedEventKey(isActive ? null : ev.key)}
-                className={`rounded-full px-2.5 py-1 font-mono text-[10px] transition-all border backdrop-blur-md cursor-pointer ${
-                  isActive
-                    ? 'bg-[#FBBF24]/15 border-[#FBBF24]/70 text-[#FDE68A] shadow-[0_0_14px_rgba(251,191,36,0.2)]'
-                    : 'bg-[#120D1D]/85 border-white/10 text-[#A89DB5] hover:border-white/25 hover:text-white'
-                }`}
-              >
-                {ev.label}
-              </button>
-            );
-          })}
-        </div>
-      )}
-
-      {/* Top-Right Live Event & Index Pill (mutated via refs for 0 re-renders) */}
-      {initialNode && (
-        <div className="pointer-events-none absolute top-4 right-4 z-[120] max-w-[46%]">
-          <div className="inline-flex items-center gap-2 truncate rounded-full border border-white/10 bg-[#120D1D]/85 px-3 py-1.5 font-mono text-[11px] text-white/90 backdrop-blur-md">
-            <span className="relative flex h-2 w-2 shrink-0">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400 opacity-65" />
-              <span className="relative inline-flex h-2 w-2 rounded-full bg-amber-400" />
-            </span>
-            <span ref={activeCounterRef} className="shrink-0 text-amber-300">
-              01 / {totalNum}
-            </span>
-            <span className="text-white/25">·</span>
-            <span ref={activeTitleRef} className="truncate">
-              {initialNode.eventName} — {initialNode.shortTitle}
-            </span>
-          </div>
-        </div>
-      )}
-
       {/* Outer Encircling Orbital Ring */}
       <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
         <div
@@ -201,7 +123,7 @@ export const GlobeGalleryDesktop: React.FC<GlobeGalleryDesktopProps> = ({
         />
       </div>
 
-      {/* GPU HiDPI Canvas: Spinning Geodesic Dots, Wireframe & Hover Constellation Lines */}
+      {/* GPU HiDPI Canvas: Starfield, Dotted Globe, Rings & Flowing Constellation Threads */}
       <ConstellationCanvas canvasRef={canvasRef} />
 
       {/* Center Origin Stage for Projected 3D Photo Cards */}

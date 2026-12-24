@@ -15,15 +15,22 @@ interface UseGlobePhysicsOptions {
   rootRef: React.RefObject<HTMLDivElement | null>;
   canvasRef: React.RefObject<HTMLCanvasElement | null>;
   cardRefs: React.MutableRefObject<(HTMLDivElement | null)[]>;
-  activeCounterRef: React.RefObject<HTMLSpanElement | null>;
-  activeTitleRef: React.RefObject<HTMLSpanElement | null>;
   nodes: CardNode[];
   lattice: LatticeDot[];
   eventGroups: Map<string, number[]>;
   stageSize: { width: number; height: number };
   metrics: { radius: number; cardWidth: number; cardHeight: number; perspective: number };
-  selectedEventKey: string | null;
   isPausedByModal: boolean;
+}
+
+interface CardSpring {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  scale: number;
+  vs: number;
+  arrived: boolean;
 }
 
 const DRAG_CLICK_THRESHOLD_PX = 6;
@@ -34,14 +41,11 @@ export function useGlobePhysics({
   rootRef,
   canvasRef,
   cardRefs,
-  activeCounterRef,
-  activeTitleRef,
   nodes,
   lattice,
   eventGroups,
   stageSize,
   metrics,
-  selectedEventKey,
   isPausedByModal,
 }: UseGlobePhysicsOptions) {
   const stateRef = useRef<GlobePhysicsState>({
@@ -65,9 +69,9 @@ export function useGlobePhysics({
   // Smooth spring-damped cursor parallax offsets (separate from base spin so cursor never fights drag)
   const leanRef = useRef({ x: 0, y: 0 });
   const timeRef = useRef<number>(0);
-  // Pre-allocated scratch buffers so rAF produces zero per-frame GC allocations
+  // Pre-allocated scratch buffers so rAF produces zero per-frame GC allocations (144Hz+ safe)
   const dotScreenRef = useRef<{ x: number; y: number; depth: number; size: number; alpha: number }[]>([]);
-  const totalNumStr = String(nodes.length).padStart(2, '0');
+  const springsRef = useRef<CardSpring[]>([]);
   // Deterministic deep-space background stars (normalized 0..1)
   const bgStarsRef = useRef(
     Array.from({ length: 56 }, (_, i) => ({
@@ -78,26 +82,25 @@ export function useGlobePhysics({
       amber: i % 9 === 0,
     })),
   );
-  const lastActiveIdxRef = useRef<number>(-1);
-  const selectedEventRef = useRef<string | null>(selectedEventKey);
   const pausedByModalRef = useRef(isPausedByModal);
-
-  useEffect(() => {
-    selectedEventRef.current = selectedEventKey;
-    if (stateRef.current.hoveredIndex === null) {
-      stateRef.current.activeEventKey = selectedEventKey;
-    }
-  }, [selectedEventKey]);
 
   useEffect(() => {
     pausedByModalRef.current = isPausedByModal;
   }, [isPausedByModal]);
 
-  const drawFrame = useCallback(() => {
+  const drawFrame = useCallback((dt: number) => {
     const s = stateRef.current;
     const t = timeRef.current;
     const { width, height } = stageSize;
     if (width <= 0 || height <= 0) return;
+
+    const springs = springsRef.current;
+    if (springs.length !== nodes.length) {
+      springs.length = nodes.length;
+      for (let i = 0; i < nodes.length; i++) {
+        springs[i] = { x: 0, y: 0, vx: 0, vy: 0, scale: 0, vs: 0, arrived: false };
+      }
+    }
 
     const effectiveRotX = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, s.rotX + leanRef.current.x));
     const effectiveRotY = s.rotY + leanRef.current.y;
@@ -106,7 +109,7 @@ export function useGlobePhysics({
     const projScratch: ProjectedPoint = { x: 0, y: 0, z: 0, depth: 0, scale: 1 };
 
     const canvas = canvasRef.current;
-    const ctx = canvas?.getContext('2d');
+    const ctx = canvas?.getContext('2d', { alpha: true, desynchronized: true });
     if (canvas && ctx) {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const targetW = Math.round(width * dpr);
@@ -327,7 +330,19 @@ export function useGlobePhysics({
               }
             }
 
-            if (easeProg > 0.75) {
+            if (easeProg > 0.72) {
+              const sp = springs[siblingIdx];
+              // Soft, single spring bounce impulse when the thread reaches a sibling card
+              if (sp && !sp.arrived) {
+                sp.arrived = true;
+                const ddx = sx - ax;
+                const ddy = sy - ay;
+                const len = Math.hypot(ddx, ddy) || 1;
+                sp.vx += (ddx / len) * 42;
+                sp.vy += (ddy / len) * 42;
+                sp.vs += 0.55;
+              }
+
               const ringPhase = (t * 0.8 + g * 0.25) % 1;
               const ringR = 4 + ringPhase * 9;
               const ringAlpha = (1 - ringPhase) * 0.55 * s.eventPulse;
@@ -348,19 +363,16 @@ export function useGlobePhysics({
       }
     }
 
-    // 7. Mutate card DOM transforms directly (zero React re-renders per frame)
-    let frontIdx = 0;
-    let bestDepth = -1;
+    // 7. Integrate per-card soft drift & spring bounce (144Hz+ frame-rate independent)
+    const springK = 110;
+    const springDamp = 10.5;
+    const subDt = Math.min(dt, 0.025);
 
     for (let i = 0; i < nodes.length; i++) {
       const el = cardRefs.current[i];
       const node = nodes[i];
       const p = node.projected;
-
-      if (p.depth > bestDepth) {
-        bestDepth = p.depth;
-        frontIdx = i;
-      }
+      const sp = springs[i];
 
       if (!el) continue;
 
@@ -368,17 +380,31 @@ export function useGlobePhysics({
       const isSibling = s.activeEventKey !== null && node.eventKey === s.activeEventKey;
       const hasFilter = s.activeEventKey !== null;
 
-      let cardScale = 0.58 + p.depth * 0.56;
+      if (!isSibling) {
+        sp.arrived = false;
+      }
+
+      // Delicate zero-gravity drift on linked sibling cards + soft spring return
+      const targetDriftX = isSibling && !isHovered ? Math.cos(t * 1.15 + i * 1.7) * 3.4 : 0;
+      const targetDriftY = isSibling && !isHovered ? Math.sin(t * 1.35 + i * 1.3) * 4.2 : 0;
+      const targetScaleBump = isHovered ? 0.12 : isSibling ? 0.06 : 0;
+
+      sp.vx += ((targetDriftX - sp.x) * springK - sp.vx * springDamp) * subDt;
+      sp.vy += ((targetDriftY - sp.y) * springK - sp.vy * springDamp) * subDt;
+      sp.vs += ((targetScaleBump - sp.scale) * springK - sp.vs * springDamp) * subDt;
+      sp.x += sp.vx * subDt;
+      sp.y += sp.vy * subDt;
+      sp.scale += sp.vs * subDt;
+
+      let cardScale = 0.58 + p.depth * 0.56 + sp.scale;
       let opacity = 0.2 + p.depth * 0.8;
       let stateAttr: 'idle' | 'hovered' | 'sibling' | 'dimmed' = 'idle';
 
       if (hasFilter) {
         if (isHovered) {
-          cardScale *= 1.16;
           opacity = 1;
           stateAttr = 'hovered';
         } else if (isSibling) {
-          cardScale *= 1.07;
           opacity = Math.max(opacity, 0.94);
           stateAttr = 'sibling';
         } else {
@@ -394,7 +420,9 @@ export function useGlobePhysics({
         ? Math.round(55 + p.depth * 35)
         : Math.round(1 + p.depth * 49);
 
-      el.style.transform = `translate3d(${p.x.toFixed(2)}px, ${p.y.toFixed(2)}px, 0) translate(-50%, -50%) scale(${cardScale.toFixed(3)})`;
+      const finalX = p.x + sp.x;
+      const finalY = p.y + sp.y;
+      el.style.transform = `translate3d(${finalX.toFixed(2)}px, ${finalY.toFixed(2)}px, 0) translate(-50%, -50%) scale(${cardScale.toFixed(3)})`;
       el.style.opacity = opacity.toFixed(3);
       el.style.zIndex = String(zIndex);
       el.style.pointerEvents = p.depth > 0.28 || isSibling ? 'auto' : 'none';
@@ -402,32 +430,7 @@ export function useGlobePhysics({
         el.dataset.state = stateAttr;
       }
     }
-
-    const discreteActive = s.hoveredIndex !== null ? s.hoveredIndex : frontIdx;
-    if (discreteActive !== lastActiveIdxRef.current) {
-      lastActiveIdxRef.current = discreteActive;
-      const activeNode = nodes[discreteActive];
-      if (activeNode) {
-        if (activeCounterRef.current) {
-          activeCounterRef.current.textContent = `${String(discreteActive + 1).padStart(2, '0')} / ${totalNumStr}`;
-        }
-        if (activeTitleRef.current) {
-          activeTitleRef.current.textContent = `${activeNode.eventName} — ${activeNode.shortTitle}`;
-        }
-      }
-    }
-  }, [
-    activeCounterRef,
-    activeTitleRef,
-    canvasRef,
-    cardRefs,
-    eventGroups,
-    lattice,
-    metrics,
-    nodes,
-    stageSize,
-    totalNumStr,
-  ]);
+  }, [canvasRef, cardRefs, eventGroups, lattice, metrics, nodes, stageSize]);
 
   // Delta-time normalized rAF loop (silky across 60Hz, 120Hz, 144Hz displays)
   useEffect(() => {
@@ -480,7 +483,7 @@ export function useGlobePhysics({
 
       s.rotX = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, s.rotX));
 
-      drawFrame();
+      drawFrame(dt);
       rafId = requestAnimationFrame(tick);
     };
 
@@ -545,7 +548,7 @@ export function useGlobePhysics({
     s.isCursorInside = false;
     s.isDragging = false;
     s.hoveredIndex = null;
-    s.activeEventKey = selectedEventRef.current;
+    s.activeEventKey = null;
     s.targetTiltX = 0;
     s.targetTiltY = 0;
   }, []);
@@ -554,8 +557,7 @@ export function useGlobePhysics({
     (index: number | null) => {
       const s = stateRef.current;
       s.hoveredIndex = index;
-      s.activeEventKey =
-        index !== null && nodes[index] ? nodes[index].eventKey : selectedEventRef.current;
+      s.activeEventKey = index !== null && nodes[index] ? nodes[index].eventKey : null;
     },
     [nodes],
   );
