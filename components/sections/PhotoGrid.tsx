@@ -15,26 +15,42 @@ export interface GalleryPhoto {
   location?: string;
 }
 
-const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
-const AUTO_ROTATE_SPEED = 0.22; // radians per second around Y
-const INERTIA_DECAY = 0.93;
-const DRAG_CLICK_THRESHOLD_PX = 6;
-
 const clamp = (v: number, min: number, max: number) => Math.min(Math.max(v, min), max);
+const wrapAngle = (deg: number) => (((deg + 180) % 360) + 360) % 360 - 180;
 
-function buildFibonacciSphere(count: number): { x: number; y: number; z: number }[] {
-  if (count <= 0) return [];
-  if (count === 1) return [{ x: 0, y: 0, z: 1 }];
-  return Array.from({ length: count }, (_, i) => {
-    const y = 1 - ((2 * i + 1) / count); // evenly distributed in (-1, 1)
-    const r = Math.sqrt(Math.max(0, 1 - y * y));
-    const theta = GOLDEN_ANGLE * i;
-    return {
-      x: Math.cos(theta) * r,
-      y,
-      z: Math.sin(theta) * r,
-    };
-  });
+const SPHERE_BANDS = [
+  { lat: -44, cols: 6, offset: 15 },
+  { lat: -22, cols: 10, offset: 18 },
+  { lat: 0, cols: 12, offset: 0 },
+  { lat: 22, cols: 10, offset: 18 },
+  { lat: 44, cols: 6, offset: 15 },
+] as const;
+
+interface SphereTile {
+  lat: number;
+  lon: number;
+  photo: GalleryPhoto;
+  photoIndex: number;
+}
+
+function buildCurvedSphereTiles(photos: GalleryPhoto[]): SphereTile[] {
+  if (photos.length === 0) return [];
+  const tiles: SphereTile[] = [];
+  let idx = 0;
+  for (const band of SPHERE_BANDS) {
+    const step = 360 / band.cols;
+    for (let c = 0; c < band.cols; c++) {
+      const photoIndex = idx % photos.length;
+      tiles.push({
+        lat: band.lat,
+        lon: wrapAngle(c * step + band.offset),
+        photo: photos[photoIndex],
+        photoIndex,
+      });
+      idx++;
+    }
+  }
+  return tiles;
 }
 
 function extractEventGroup(photo: GalleryPhoto): string {
@@ -57,52 +73,30 @@ function getShortTitle(photo: GalleryPhoto): string {
 }
 
 export const PhotoGrid: React.FC<{ photos: GalleryPhoto[] }> = ({ photos }) => {
+  const [viewportWidth, setViewportWidth] = useState(1280);
   const [isMobile, setIsMobile] = useState(false);
-  const [containerSize, setContainerSize] = useState({ width: 960, height: 580 });
-  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
-  const [frontIdx, setFrontIdx] = useState(0);
+  const [hoveredTileIdx, setHoveredTileIdx] = useState<number | null>(null);
+  const [frontPhotoIdx, setFrontPhotoIdx] = useState(0);
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const [mobileGroup, setMobileGroup] = useState<string>('All');
 
   useEffect(() => {
-    const checkMobile = () => setIsMobile(window.innerWidth < 640);
-    checkMobile();
-    window.addEventListener('resize', checkMobile);
-    return () => window.removeEventListener('resize', checkMobile);
+    const handleResize = () => {
+      const w = window.innerWidth;
+      setViewportWidth(w);
+      setIsMobile(w < 640);
+    };
+    handleResize();
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
   }, []);
 
-  const rootRef = useRef<HTMLDivElement>(null);
-  const viewportRef = useRef<HTMLDivElement>(null);
-  const slotRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const isTablet = viewportWidth >= 640 && viewportWidth < 1024;
+  const radius = isTablet ? 275 : 340;
+  const tileWidth = isTablet ? 98 : 122;
+  const tileHeight = Math.round(tileWidth * 0.75); // 4:3 frame
 
-  useEffect(() => {
-    if (isMobile) return;
-    const el = viewportRef.current;
-    if (!el) return;
-    const updateSize = () => {
-      setContainerSize({ width: el.clientWidth || 960, height: el.clientHeight || 580 });
-    };
-    updateSize();
-    const observer = new ResizeObserver(updateSize);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [isMobile]);
-
-  // ALL images live on one round 3D Fibonacci sphere — no deck splitting.
-  const spherePoints = useMemo(() => buildFibonacciSphere(photos.length), [photos.length]);
-
-  // Dynamic globe radius & card sizing so the sphere always feels full and balanced
-  const radius = useMemo(() => {
-    const maxByWidth = containerSize.width * 0.34;
-    const maxByHeight = containerSize.height * 0.38;
-    return Math.round(clamp(Math.min(maxByWidth, maxByHeight), 155, 225));
-  }, [containerSize.width, containerSize.height]);
-
-  const cardWidth = useMemo(() => {
-    const density = Math.sqrt(Math.max(photos.length, 6));
-    return Math.round(clamp((radius * 2.55) / density, 82, 148));
-  }, [radius, photos.length]);
-  const cardHeight = Math.round(cardWidth * 0.75); // uniform 4:3 frame
+  const tiles = useMemo(() => buildCurvedSphereTiles(photos), [photos]);
 
   // Mobile event groups
   const mobileGroups = useMemo(() => {
@@ -124,10 +118,14 @@ export const PhotoGrid: React.FC<{ photos: GalleryPhoto[] }> = ({ photos }) => {
     return indexed.filter((entry) => entry.group === mobileGroup);
   }, [photos, mobileGroup, mobileGroups.length]);
 
-  // Rotation, inertia, and subtle cursor tracking stored in refs (zero re-renders per frame)
-  const rotRef = useRef({ x: 0.14, y: 0 });
+  const rootRef = useRef<HTMLDivElement>(null);
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const sphereRef = useRef<HTMLDivElement>(null);
+  const tileRefs = useRef<(HTMLDivElement | null)[]>([]);
+
+  const rotRef = useRef({ x: -6, y: 0 });
   const velRef = useRef({ x: 0, y: 0 });
-  const cursorTargetRef = useRef({ x: 0, y: 0 }); // normalized -1..1
+  const cursorTargetRef = useRef({ x: 0, y: 0 });
   const cursorSmoothRef = useRef({ x: 0, y: 0 });
   const isDraggingRef = useRef(false);
   const isInsideRef = useRef(false);
@@ -135,72 +133,79 @@ export const PhotoGrid: React.FC<{ photos: GalleryPhoto[] }> = ({ photos }) => {
   const dragDistanceRef = useRef(0);
   const lastPosRef = useRef({ x: 0, y: 0 });
   const lastTimeRef = useRef(0);
-  const frontIdxRef = useRef(0);
-  const hoveredIdxRef = useRef<number | null>(null);
+  const hoveredTileRef = useRef<number | null>(null);
+  const frontPhotoRef = useRef(0);
   const selectedOpenRef = useRef(false);
 
   useEffect(() => {
-    hoveredIdxRef.current = hoveredIdx;
-    isCardHoveredRef.current = hoveredIdx !== null;
-  }, [hoveredIdx]);
+    hoveredTileRef.current = hoveredTileIdx;
+    isCardHoveredRef.current = hoveredTileIdx !== null;
+  }, [hoveredTileIdx]);
 
   useEffect(() => {
     selectedOpenRef.current = selectedIndex !== null;
   }, [selectedIndex]);
 
-  const paintGlobe = useCallback(() => {
+  const paintSphere = useCallback(() => {
+    const sphere = sphereRef.current;
+    if (!sphere) return;
     const { x: rotX, y: rotY } = rotRef.current;
-    const cosY = Math.cos(rotY);
-    const sinY = Math.sin(rotY);
-    const cosX = Math.cos(rotX);
-    const sinX = Math.sin(rotX);
 
-    let bestIdx = 0;
-    let bestZ = -2;
+    // Push sphere back by radius so the front surface sits cleanly in view
+    sphere.style.transform = `translateZ(-${radius * 0.65}px) rotateX(${rotX.toFixed(2)}deg) rotateY(${rotY.toFixed(2)}deg)`;
 
-    for (let i = 0; i < spherePoints.length; i++) {
-      const slot = slotRefs.current[i];
-      const pt = spherePoints[i];
-      if (!slot || !pt) continue;
+    let bestPhotoIdx = 0;
+    let bestFacing = -2;
 
-      // Rotate around Y then X
-      const x1 = pt.x * cosY + pt.z * sinY;
-      const z1 = -pt.x * sinY + pt.z * cosY;
-      const y2 = pt.y * cosX - z1 * sinX;
-      const z2 = pt.y * sinX + z1 * cosX;
+    const radRotX = (rotX * Math.PI) / 180;
+    const cosRX = Math.cos(radRotX);
+    const sinRX = Math.sin(radRotX);
 
-      if (z2 > bestZ) {
-        bestZ = z2;
-        bestIdx = i;
+    for (let i = 0; i < tiles.length; i++) {
+      const tileEl = tileRefs.current[i];
+      const t = tiles[i];
+      if (!tileEl || !t) continue;
+
+      const relLon = (wrapAngle(t.lon + rotY) * Math.PI) / 180;
+      const latRad = (t.lat * Math.PI) / 180;
+
+      // Facing dot product with camera (+Z) after rotateX(rotX) rotateY(rotY)
+      const zAfterY = Math.cos(latRad) * Math.cos(relLon);
+      const yAfterY = -Math.sin(latRad);
+      const facing = zAfterY * cosRX + yAfterY * sinRX; // 1 = front center, -1 = back center
+
+      if (facing > bestFacing) {
+        bestFacing = facing;
+        bestPhotoIdx = t.photoIndex;
       }
 
-      const focal = radius * 3.2;
-      const persp = focal / (focal - z2 * radius);
-      const px = x1 * radius * persp;
-      const py = y2 * radius * persp;
-      const depth = (z2 + 1) / 2; // 0 = back, 1 = front
+      const isHovered = hoveredTileRef.current === i;
+      const isVisible = facing > -0.18;
 
-      // True billboarding + perspective depth scale (zero skew/warping)
-      const scale = (0.56 + depth * 0.5) * (0.9 + (persp - 1) * 0.25);
-      const opacity = 0.16 + Math.pow(depth, 1.35) * 0.84;
+      if (!isVisible) {
+        if (!tileEl.hidden) tileEl.hidden = true;
+        continue;
+      }
+      if (tileEl.hidden) tileEl.hidden = false;
 
-      const isHovered = hoveredIdxRef.current === i;
-      slot.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0) scale(${scale.toFixed(3)})`;
-      slot.style.opacity = isHovered ? '1' : opacity.toFixed(3);
-      slot.style.zIndex = String(isHovered ? 100 : Math.max(1, Math.min(99, Math.round(depth * 98) + 1)));
-      slot.style.pointerEvents = z2 > -0.08 ? 'auto' : 'none';
+      // Smooth fade on horizon edge so tiles melt cleanly around the globe perimeter
+      const horizonFade = clamp((facing + 0.18) / 0.55, 0, 1);
+      const opacity = isHovered ? 1 : 0.18 + horizonFade * 0.82;
+      tileEl.style.opacity = opacity.toFixed(3);
+      tileEl.style.zIndex = String(isHovered ? 100 : Math.max(1, Math.min(99, Math.round(horizonFade * 98) + 1)));
+      tileEl.style.pointerEvents = facing > 0.05 ? 'auto' : 'none';
     }
 
-    if (bestIdx !== frontIdxRef.current) {
-      frontIdxRef.current = bestIdx;
-      setFrontIdx(bestIdx);
+    if (bestPhotoIdx !== frontPhotoRef.current) {
+      frontPhotoRef.current = bestPhotoIdx;
+      setFrontPhotoIdx(bestPhotoIdx);
     }
-  }, [radius, spherePoints]);
+  }, [radius, tiles]);
 
   useLayoutEffect(() => {
     if (isMobile) return;
-    paintGlobe();
-  }, [isMobile, paintGlobe]);
+    paintSphere();
+  }, [isMobile, paintSphere]);
 
   useEffect(() => {
     if (isMobile) return;
@@ -210,41 +215,38 @@ export const PhotoGrid: React.FC<{ photos: GalleryPhoto[] }> = ({ photos }) => {
     const reduceMotion = prefersReducedMotion();
     let raf = 0;
     let prev = performance.now();
+    let elapsed = 0;
 
     const tick = (now: number) => {
       const dt = Math.min((now - prev) / 1000, 0.05);
       prev = now;
+      elapsed += dt;
 
-      // Smoothly damp cursor tracking
-      cursorSmoothRef.current.x += (cursorTargetRef.current.x - cursorSmoothRef.current.x) * 0.08;
-      cursorSmoothRef.current.y += (cursorTargetRef.current.y - cursorSmoothRef.current.y) * 0.08;
+      cursorSmoothRef.current.x += (cursorTargetRef.current.x - cursorSmoothRef.current.x) * 0.07;
+      cursorSmoothRef.current.y += (cursorTargetRef.current.y - cursorSmoothRef.current.y) * 0.07;
 
       let changed = false;
 
       if (isDraggingRef.current) {
-        // controlled directly by pointer move handler
-      } else if (Math.abs(velRef.current.x) > 0.0005 || Math.abs(velRef.current.y) > 0.0005) {
-        rotRef.current.y += velRef.current.y;
-        rotRef.current.x = clamp(rotRef.current.x + velRef.current.x, -1.15, 1.15);
-        velRef.current.x *= INERTIA_DECAY;
-        velRef.current.y *= INERTIA_DECAY;
+        // controlled directly by pointer move
+      } else if (Math.abs(velRef.current.x) > 0.015 || Math.abs(velRef.current.y) > 0.015) {
+        rotRef.current.y = wrapAngle(rotRef.current.y + velRef.current.y);
+        rotRef.current.x = clamp(rotRef.current.x + velRef.current.x, -26, 26);
+        velRef.current.x *= 0.935;
+        velRef.current.y *= 0.935;
         changed = true;
       } else if (!reduceMotion && !isCardHoveredRef.current && !selectedOpenRef.current) {
-        // Continuous gentle auto-rotation + subtle cursor influence when inside container
-        const cursorVelY = isInsideRef.current ? cursorSmoothRef.current.x * 0.55 : 0;
-        const cursorVelX = isInsideRef.current ? -cursorSmoothRef.current.y * 0.32 : 0;
-        rotRef.current.y += (AUTO_ROTATE_SPEED + cursorVelY) * dt;
-        if (isInsideRef.current) {
-          rotRef.current.x = clamp(rotRef.current.x + cursorVelX * dt, -1.05, 1.05);
-        } else {
-          // Gently relax X tilt back toward horizon when cursor leaves
-          rotRef.current.x += (0.14 - rotRef.current.x) * dt * 1.2;
-        }
+        const cursorBiasY = isInsideRef.current ? cursorSmoothRef.current.x * 16 : 0;
+        const targetX = isInsideRef.current
+          ? -cursorSmoothRef.current.y * 12
+          : -5 + Math.sin(elapsed * 0.45) * 5;
+        rotRef.current.y = wrapAngle(rotRef.current.y + (9.5 + cursorBiasY) * dt);
+        rotRef.current.x += (targetX - rotRef.current.x) * Math.min(1, dt * 3.2);
         changed = true;
       }
 
       if (changed) {
-        paintGlobe();
+        paintSphere();
       }
 
       raf = requestAnimationFrame(tick);
@@ -260,7 +262,7 @@ export const PhotoGrid: React.FC<{ photos: GalleryPhoto[] }> = ({ photos }) => {
       cancelAnimationFrame(raf);
       unwatch();
     };
-  }, [isMobile, paintGlobe]);
+  }, [isMobile, paintSphere]);
 
   const handleStart = (clientX: number, clientY: number) => {
     isDraggingRef.current = true;
@@ -287,11 +289,11 @@ export const PhotoGrid: React.FC<{ photos: GalleryPhoto[] }> = ({ photos }) => {
     const dt = Math.max(now - lastTimeRef.current, 1);
 
     dragDistanceRef.current += Math.hypot(dx, dy);
-    const dY = dx * 0.0065;
-    const dX = -dy * 0.0065;
+    const dY = dx * 0.24;
+    const dX = -dy * 0.18;
 
-    rotRef.current.y += dY;
-    rotRef.current.x = clamp(rotRef.current.x + dX, -1.15, 1.15);
+    rotRef.current.y = wrapAngle(rotRef.current.y + dY);
+    rotRef.current.x = clamp(rotRef.current.x + dX, -26, 26);
     velRef.current = {
       y: (dY / dt) * 16,
       x: (dX / dt) * 16,
@@ -299,21 +301,20 @@ export const PhotoGrid: React.FC<{ photos: GalleryPhoto[] }> = ({ photos }) => {
 
     lastPosRef.current = { x: clientX, y: clientY };
     lastTimeRef.current = now;
-    paintGlobe();
+    paintSphere();
   };
 
   const handleEnd = () => {
     isDraggingRef.current = false;
   };
 
-  const handleCardClick = (idx: number) => {
-    if (dragDistanceRef.current >= DRAG_CLICK_THRESHOLD_PX) return;
-    setSelectedIndex(idx);
+  const handleTileClick = (photoIndex: number) => {
+    if (dragDistanceRef.current >= 6) return;
+    setSelectedIndex(photoIndex);
   };
 
   const selectedPhoto = selectedIndex !== null ? photos[selectedIndex] : null;
 
-  // Keyboard navigation in inspect modal
   useEffect(() => {
     if (selectedIndex === null) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -328,9 +329,10 @@ export const PhotoGrid: React.FC<{ photos: GalleryPhoto[] }> = ({ photos }) => {
 
   if (photos.length === 0) return null;
 
-  const activeIdx = hoveredIdx !== null && hoveredIdx < photos.length ? hoveredIdx : frontIdx;
-  const activePhoto = photos[activeIdx];
-  const activeNum = String(activeIdx + 1).padStart(2, '0');
+  const activePhotoIdx =
+    hoveredTileIdx !== null && tiles[hoveredTileIdx] ? tiles[hoveredTileIdx].photoIndex : frontPhotoIdx;
+  const activePhoto = photos[activePhotoIdx];
+  const activeNum = String(activePhotoIdx + 1).padStart(2, '0');
   const totalNum = String(photos.length).padStart(2, '0');
 
   return (
@@ -393,19 +395,19 @@ export const PhotoGrid: React.FC<{ photos: GalleryPhoto[] }> = ({ photos }) => {
           </div>
         </div>
       ) : (
-        /* DESKTOP & TABLET: True 3D Fibonacci Spherical Globe (Billboarded Cards) */
+        /* DESKTOP & TABLET: True 3D Curved Spherical Globe */
         <div ref={rootRef} className={styles.globeRoot}>
           {/* Top-left hint pill */}
-          <div className="absolute top-4 left-4 z-20 pointer-events-none">
+          <div className="absolute top-4 left-4 z-[130] pointer-events-none">
             <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#120D1D]/90 border border-white/12 backdrop-blur-md text-[11px] font-mono text-purple-200/90">
               <Sparkles className="w-3 h-3 text-amber-400" />
-              <span>Drag or move cursor to rotate · Click to inspect</span>
+              <span>Drag to rotate globe · Click to inspect</span>
             </div>
           </div>
 
           {/* Top-right dynamic active caption */}
           {activePhoto && (
-            <div className="absolute top-4 right-4 z-20 pointer-events-none max-w-[44%]">
+            <div className="absolute top-4 right-4 z-[130] pointer-events-none max-w-[44%]">
               <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#120D1D]/90 border border-white/12 backdrop-blur-md text-[11px] font-mono text-white/90 truncate">
                 <span className="text-amber-300 shrink-0">
                   {activeNum} / {totalNum}
@@ -416,7 +418,7 @@ export const PhotoGrid: React.FC<{ photos: GalleryPhoto[] }> = ({ photos }) => {
             </div>
           )}
 
-          {/* Globe Viewport */}
+          {/* 3D Spherical Stage */}
           <div
             ref={viewportRef}
             className={`${styles.globeViewport} cursor-grab active:cursor-grabbing`}
@@ -426,7 +428,7 @@ export const PhotoGrid: React.FC<{ photos: GalleryPhoto[] }> = ({ photos }) => {
             onMouseLeave={() => {
               isInsideRef.current = false;
               cursorTargetRef.current = { x: 0, y: 0 };
-              setHoveredIdx(null);
+              setHoveredTileIdx(null);
               handleEnd();
             }}
             onMouseDown={(e) => handleStart(e.clientX, e.clientY)}
@@ -446,73 +448,89 @@ export const PhotoGrid: React.FC<{ photos: GalleryPhoto[] }> = ({ photos }) => {
               handleEnd();
             }}
           >
-            {/* Subtle spherical silhouette halo */}
+            {/* Atmospheric sphere glow & subtle orbital rings */}
             <div
-              className={styles.globeHalo}
-              style={{
-                width: `${radius * 2.08}px`,
-                height: `${radius * 2.08}px`,
-              }}
+              className={styles.globeAmbient}
+              style={{ width: `${radius * 1.65}px`, height: `${radius * 1.65}px` }}
+              aria-hidden="true"
+            />
+            <div
+              className={styles.orbitRingOuter}
+              style={{ width: `${radius * 1.95}px`, height: `${radius * 1.95}px` }}
+              aria-hidden="true"
+            />
+            <div
+              className={styles.orbitRingInner}
+              style={{ width: `${radius * 1.78}px`, height: `${radius * 1.78}px` }}
               aria-hidden="true"
             />
 
-            <div className={styles.globeStage}>
-              {photos.map((photo, idx) => {
-                const isHovered = hoveredIdx === idx;
-                const isDimmed = hoveredIdx !== null && !isHovered;
+            <div ref={sphereRef} className={styles.sphereStage}>
+              {tiles.map((t, idx) => {
+                const isHovered = hoveredTileIdx === idx;
+                const isDimmed = hoveredTileIdx !== null && !isHovered;
 
                 return (
                   <div
-                    key={`${photo.src}-${idx}`}
+                    key={`${t.photo.src}-${idx}`}
                     ref={(el) => {
-                      slotRefs.current[idx] = el;
+                      tileRefs.current[idx] = el;
                     }}
-                    className={styles.globeSlot}
+                    className={styles.sphereTile}
                     style={{
-                      width: `${cardWidth}px`,
-                      height: `${cardHeight}px`,
-                      marginLeft: `${-cardWidth / 2}px`,
-                      marginTop: `${-cardHeight / 2}px`,
+                      width: `${tileWidth}px`,
+                      height: `${tileHeight}px`,
+                      marginLeft: `${-tileWidth / 2}px`,
+                      marginTop: `${-tileHeight / 2}px`,
                     }}
                   >
                     <div
-                      role="button"
-                      tabIndex={0}
-                      className={`${styles.globeCard} ${isHovered ? styles.globeCardActive : ''} ${
-                        isDimmed ? styles.globeCardDimmed : ''
-                      }`}
-                      onMouseEnter={() => {
-                        hoveredIdxRef.current = idx;
-                        setHoveredIdx(idx);
-                        paintGlobe();
-                      }}
-                      onMouseLeave={() => {
-                        hoveredIdxRef.current = null;
-                        setHoveredIdx(null);
-                        paintGlobe();
-                      }}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleCardClick(idx);
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          setSelectedIndex(idx);
-                        }
+                      style={{
+                        width: '100%',
+                        height: '100%',
+                        transform: `rotateY(${t.lon}deg) rotateX(${t.lat}deg) translateZ(${radius}px)`,
+                        transformStyle: 'preserve-3d',
                       }}
                     >
-                      <Image
-                        src={photo.src}
-                        alt={photo.alt || photo.title || 'Globe moment'}
-                        fill
-                        sizes="148px"
-                        className={styles.globeCardImage}
-                      />
-                      <div className={styles.globeCardOverlay}>
-                        <p className="font-mono text-[8px] text-amber-300/90 leading-none truncate">
-                          {String(idx + 1).padStart(2, '0')} · {extractEventGroup(photo)}
-                        </p>
+                      <div
+                        role="button"
+                        tabIndex={0}
+                        className={`${styles.tileCard} ${isHovered ? styles.tileCardActive : ''} ${
+                          isDimmed ? styles.tileCardDimmed : ''
+                        }`}
+                        onMouseEnter={() => {
+                          hoveredTileRef.current = idx;
+                          setHoveredTileIdx(idx);
+                          paintSphere();
+                        }}
+                        onMouseLeave={() => {
+                          hoveredTileRef.current = null;
+                          setHoveredTileIdx(null);
+                          paintSphere();
+                        }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleTileClick(t.photoIndex);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setSelectedIndex(t.photoIndex);
+                          }
+                        }}
+                      >
+                        <Image
+                          src={t.photo.src}
+                          alt={t.photo.alt || t.photo.title || 'Globe moment'}
+                          fill
+                          sizes="130px"
+                          className={styles.tileImage}
+                        />
+                        <div className={styles.tileCaption}>
+                          <p className="font-mono text-[8px] text-amber-300/95 leading-none truncate">
+                            {String(t.photoIndex + 1).padStart(2, '0')} · {extractEventGroup(t.photo)}
+                          </p>
+                        </div>
                       </div>
                     </div>
                   </div>
