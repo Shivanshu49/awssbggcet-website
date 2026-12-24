@@ -44,7 +44,7 @@ export const GlobeGalleryDesktop: React.FC<GlobeGalleryDesktopProps> = ({
     return () => observer.disconnect();
   }, []);
 
-  const lattice = useMemo(() => buildGeodesicLattice(160, 3), []);
+  const lattice = useMemo(() => buildGeodesicLattice(2), []);
 
   const nodes: CardNode[] = useMemo(() => {
     const points = generateFibonacciSphere(photos.length);

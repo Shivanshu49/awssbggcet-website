@@ -123,25 +123,25 @@ export function useGlobePhysics({
         const dot = lattice[i];
         rotateVec3(dot.basePos, s.rotX, s.rotY, tempVec);
         projectPoint(tempVec, metrics.radius * 1.08, metrics.perspective, projScratch);
-        const shimmer = 0.76 + 0.24 * Math.sin(t * 1.6 + i * 0.7);
+        const shimmer = 0.78 + 0.22 * Math.sin(t * 1.5 + i * 0.35);
         dotScreen[i] = {
           x: cx + projScratch.x,
           y: cy + projScratch.y,
           depth: projScratch.depth,
-          size: dot.size * (0.65 + projScratch.depth * 0.6),
-          alpha: dot.alpha * (0.22 + projScratch.depth * 0.78) * shimmer,
+          size: dot.size * (0.62 + projScratch.depth * 0.55),
+          alpha: dot.alpha * (0.16 + projScratch.depth * 0.84) * shimmer,
         };
       }
 
       // 3. Faint geodesic wireframe lines
-      ctx.lineWidth = 0.8;
+      ctx.lineWidth = 0.65;
       for (let i = 0; i < lattice.length; i++) {
         const a = dotScreen[i];
         const neighbors = lattice[i].neighbors;
         for (let k = 0; k < neighbors.length; k++) {
           const b = dotScreen[neighbors[k]];
           const avgDepth = (a.depth + b.depth) * 0.5;
-          const lineAlpha = (0.04 + avgDepth * 0.14) * (1 - s.eventPulse * 0.45);
+          const lineAlpha = (0.025 + avgDepth * 0.09) * (1 - s.eventPulse * 0.45);
           ctx.strokeStyle = `rgba(139, 92, 246, ${lineAlpha.toFixed(3)})`;
           ctx.beginPath();
           ctx.moveTo(a.x, a.y);
@@ -153,20 +153,20 @@ export function useGlobePhysics({
       // 4. Spinning lattice dots
       for (let i = 0; i < dotScreen.length; i++) {
         const d = dotScreen[i];
-        const isAmber = i % 11 === 0;
+        const isAmber = i % 17 === 0;
         ctx.fillStyle = isAmber
-          ? `rgba(245, 158, 11, ${(d.alpha * 0.9).toFixed(3)})`
+          ? `rgba(245, 158, 11, ${(d.alpha * 0.85).toFixed(3)})`
           : `rgba(196, 181, 253, ${d.alpha.toFixed(3)})`;
         ctx.beginPath();
         ctx.arc(d.x, d.y, d.size, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // 5. Project all photo card anchors
+      // 5. Project all photo card anchors slightly inside the dotted outer shell
       for (let i = 0; i < nodes.length; i++) {
         const node = nodes[i];
         rotateVec3(node.basePos, s.rotX, s.rotY, tempVec);
-        projectPoint(tempVec, metrics.radius, metrics.perspective, node.projected);
+        projectPoint(tempVec, metrics.radius * 0.94, metrics.perspective, node.projected);
       }
 
       // 6. Flowing, animated SAME-EVENT constellation threads on hover
@@ -281,8 +281,8 @@ export function useGlobePhysics({
       const isSibling = s.activeEventKey !== null && node.eventKey === s.activeEventKey;
       const hasFilter = s.activeEventKey !== null;
 
-      let cardScale = 0.62 + p.depth * 0.44;
-      let opacity = 0.22 + p.depth * 0.78;
+      let cardScale = 0.54 + p.depth * 0.48;
+      let opacity = 0.18 + p.depth * 0.82;
       let stateAttr: 'idle' | 'hovered' | 'sibling' | 'dimmed' = 'idle';
 
       if (hasFilter) {
@@ -352,18 +352,18 @@ export function useGlobePhysics({
 
       if (!s.isDragging) {
         if (!reducedMotion && !pausedByModalRef.current) {
-          const cursorBiasY = s.isCursorInside ? s.targetTiltY * 0.0022 : 0;
-          s.rotY += (0.0028 + cursorBiasY) * s.hoverSlowdown;
+          const cursorBiasY = s.isCursorInside ? s.targetTiltY * 0.0007 : 0;
+          s.rotY += (0.0022 + cursorBiasY) * s.hoverSlowdown;
         }
         s.rotX += s.velX;
         s.rotY += s.velY;
-        s.velX *= 0.94;
-        s.velY *= 0.94;
+        s.velX *= 0.91;
+        s.velY *= 0.91;
 
         if (!reducedMotion && !pausedByModalRef.current) {
-          const breathPitch = 0.14 + Math.sin(timeRef.current * 0.45) * 0.06;
+          const breathPitch = 0.14 + Math.sin(timeRef.current * 0.45) * 0.05;
           const pitchTarget = s.isCursorInside ? s.targetTiltX : breathPitch;
-          s.rotX += (pitchTarget - s.rotX) * 0.018 * s.hoverSlowdown;
+          s.rotX += (pitchTarget - s.rotX) * 0.009 * s.hoverSlowdown;
         }
       }
 
@@ -402,20 +402,20 @@ export function useGlobePhysics({
       const nx = ((clientX - rect.left) / Math.max(rect.width, 1)) * 2 - 1;
       const ny = ((clientY - rect.top) / Math.max(rect.height, 1)) * 2 - 1;
       s.targetTiltY = Math.max(-1, Math.min(1, nx));
-      s.targetTiltX = Math.max(-0.65, Math.min(0.65, -ny * 0.55));
+      s.targetTiltX = Math.max(-0.32, Math.min(0.45, 0.14 - ny * 0.18));
 
       if (!s.isDragging) return;
       const dx = clientX - s.lastPointerX;
       const dy = clientY - s.lastPointerY;
 
       s.dragDistance += Math.hypot(dx, dy);
-      const dRotY = dx * 0.0052;
-      const dRotX = -dy * 0.0046;
+      const dRotY = dx * 0.0032;
+      const dRotX = -dy * 0.0028;
 
       s.rotY += dRotY;
       s.rotX = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, s.rotX + dRotX));
-      s.velY = dRotY * 0.85;
-      s.velX = dRotX * 0.85;
+      s.velY = dRotY * 0.65;
+      s.velX = dRotX * 0.65;
 
       s.lastPointerX = clientX;
       s.lastPointerY = clientY;

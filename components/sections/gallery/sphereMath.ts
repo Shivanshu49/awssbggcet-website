@@ -69,11 +69,33 @@ export function projectPoint(
 }
 
 /**
- * Builds spinning background geodesic lattice dots and nearest-neighbor edges once on mount.
+ * Builds a structured latitude/longitude dotted globe shell (concentric polar
+ * rings + equatorial parallels) with sparse geodesic wireframe links.
  */
-export function buildGeodesicLattice(dotCount = 160, maxNeighbors = 3): LatticeDot[] {
-  const coords = generateFibonacciSphere(dotCount);
-  const maxDistSq = 0.56 * 0.56;
+export function buildGeodesicLattice(maxNeighbors = 2): LatticeDot[] {
+  const coords: Vec3[] = [];
+  const latBands = 15; // -75° to +75° in clean parallels
+
+  for (let b = 0; b < latBands; b++) {
+    const latDeg = -76 + (b / (latBands - 1)) * 152;
+    const latRad = (latDeg * Math.PI) / 180;
+    const y = Math.sin(latRad);
+    const ringR = Math.cos(latRad);
+    // Proportional to circumference so concentric polar rings stay crisp & even
+    const cols = Math.max(8, Math.round(48 * ringR));
+    const phase = (b % 2) * (Math.PI / cols);
+
+    for (let c = 0; c < cols; c++) {
+      const theta = (c / cols) * Math.PI * 2 + phase;
+      coords.push({
+        x: Math.cos(theta) * ringR,
+        y,
+        z: Math.sin(theta) * ringR,
+      });
+    }
+  }
+
+  const maxDistSq = 0.34 * 0.34;
 
   return coords.map((pos, i) => {
     const candidates: { idx: number; distSq: number }[] = [];
@@ -93,8 +115,8 @@ export function buildGeodesicLattice(dotCount = 160, maxNeighbors = 3): LatticeD
 
     return {
       basePos: pos,
-      size: 1.0 + (i % 3) * 0.45,
-      alpha: 0.22 + (i % 4) * 0.08,
+      size: 0.9 + (i % 3) * 0.3,
+      alpha: 0.24 + (i % 4) * 0.08,
       neighbors,
     };
   });
@@ -102,15 +124,16 @@ export function buildGeodesicLattice(dotCount = 160, maxNeighbors = 3): LatticeD
 
 /**
  * Computes responsive sphere radius, card size, and perspective depth.
+ * Cards stay sleekly proportioned inside the dotted globe silhouette.
  */
 export function computeSphereMetrics(width: number, height: number, cardCount: number) {
   const minDim = Math.min(width, height);
-  const radius = Math.max(175, Math.min(275, minDim * 0.39));
+  const radius = Math.max(185, Math.min(260, minDim * 0.39));
 
   const densityFactor = Math.max(0.76, Math.min(1.0, Math.sqrt(20 / Math.max(cardCount, 12))));
-  const cardWidth = Math.round(Math.max(108, Math.min(152, radius * 0.54 * densityFactor)));
+  const cardWidth = Math.round(Math.max(88, Math.min(122, radius * 0.43 * densityFactor)));
   const cardHeight = Math.round(cardWidth * 0.72);
-  const perspective = radius * 3.6;
+  const perspective = radius * 3.8;
 
   return { radius, cardWidth, cardHeight, perspective };
 }
