@@ -2,7 +2,6 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Image from 'next/image';
-import { Sparkles } from 'lucide-react';
 import { CardNode, GalleryPhoto, resolveEventName, resolveShortTitle } from './types';
 import {
   buildGeodesicLattice,
@@ -118,14 +117,6 @@ export const GlobeGalleryDesktop: React.FC<GlobeGalleryDesktopProps> = ({
       onMouseUp={handlePointerUp}
       onMouseLeave={handleStageLeave}
     >
-      {/* Top-Left Hint Pill */}
-      <div className="pointer-events-none absolute top-4 left-4 z-[120]">
-        <div className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-[#120D1D]/85 px-3 py-1.5 font-mono text-[11px] text-purple-200/90 backdrop-blur-md">
-          <Sparkles className="h-3 w-3 text-amber-400" />
-          <span>Drag or move cursor to orbit · Click to inspect</span>
-        </div>
-      </div>
-
       {/* Top-Right Live Event & Index Pill */}
       {activeNode && (
         <div className="pointer-events-none absolute top-4 right-4 z-[120] max-w-[46%]">
@@ -141,6 +132,18 @@ export const GlobeGalleryDesktop: React.FC<GlobeGalleryDesktopProps> = ({
           </div>
         </div>
       )}
+
+      {/* Outer Encircling Orbital Ring */}
+      <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+        <div
+          aria-hidden="true"
+          className="rounded-full border border-white/10"
+          style={{
+            width: `${Math.round(metrics.radius * 2.28)}px`,
+            height: `${Math.round(metrics.radius * 2.28)}px`,
+          }}
+        />
+      </div>
 
       {/* GPU HiDPI Canvas: Spinning Geodesic Dots, Wireframe & Hover Constellation Lines */}
       <ConstellationCanvas canvasRef={canvasRef} />
@@ -194,10 +197,18 @@ export const GlobeGalleryDesktop: React.FC<GlobeGalleryDesktopProps> = ({
         </div>
       </div>
 
+      {/* Subtle Right-Side Micro-Label */}
+      <div className="pointer-events-none absolute top-1/2 right-5 z-[120] -translate-y-1/2 hidden lg:flex items-center gap-1.5">
+        <span className="h-1 w-1 rounded-full bg-purple-400/50" />
+        <span className="font-mono text-[10px] tracking-[0.2em] text-purple-200/35 uppercase">
+          AWS SBG · GCET
+        </span>
+      </div>
+
       {/* Subtle Bottom Micro-Label */}
       <div className="pointer-events-none absolute inset-x-0 bottom-3.5 z-[120] flex justify-center">
         <span className="font-mono text-[10px] tracking-[0.22em] text-purple-200/35 uppercase">
-          360° Spatial Orbit
+          Chapter Moments
         </span>
       </div>
     </div>
