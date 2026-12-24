@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import Image from 'next/image';
 import { Sparkles, X, MapPin, ChevronLeft, ChevronRight } from 'lucide-react';
 import { prefersReducedMotion, watchVisibility } from '@/lib/motion';
@@ -173,18 +174,20 @@ export const PhotoGrid: React.FC<{ photos: GalleryPhoto[] }> = ({ photos }) => {
         bestIdx = i;
       }
 
-      const px = x1 * radius;
-      const py = y2 * radius;
+      const focal = radius * 3.2;
+      const persp = focal / (focal - z2 * radius);
+      const px = x1 * radius * persp;
+      const py = y2 * radius * persp;
       const depth = (z2 + 1) / 2; // 0 = back, 1 = front
 
-      // True billboarding: cards always face camera cleanly with zero skew/warping
-      const scale = 0.56 + depth * 0.52;
+      // True billboarding + perspective depth scale (zero skew/warping)
+      const scale = (0.56 + depth * 0.5) * (0.9 + (persp - 1) * 0.25);
       const opacity = 0.16 + Math.pow(depth, 1.35) * 0.84;
 
       const isHovered = hoveredIdxRef.current === i;
       slot.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0) scale(${scale.toFixed(3)})`;
       slot.style.opacity = isHovered ? '1' : opacity.toFixed(3);
-      slot.style.zIndex = String(isHovered ? 300 : Math.round(depth * 200));
+      slot.style.zIndex = String(isHovered ? 100 : Math.max(1, Math.min(99, Math.round(depth * 98) + 1)));
       slot.style.pointerEvents = z2 > -0.08 ? 'auto' : 'none';
     }
 
@@ -331,7 +334,7 @@ export const PhotoGrid: React.FC<{ photos: GalleryPhoto[] }> = ({ photos }) => {
   const totalNum = String(photos.length).padStart(2, '0');
 
   return (
-    <div className="select-none my-6">
+    <div className="select-none my-6 relative isolate z-0">
       {isMobile ? (
         /* MOBILE: Clean event-grouped card grid (no globe) */
         <div className="space-y-4">
@@ -522,89 +525,93 @@ export const PhotoGrid: React.FC<{ photos: GalleryPhoto[] }> = ({ photos }) => {
         </div>
       )}
 
-      {/* Inspect / Lightbox Modal */}
-      {selectedPhoto && selectedIndex !== null && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md"
-          onClick={() => setSelectedIndex(null)}
-        >
+      {/* Inspect / Lightbox Modal (portaled to document.body to escape 3D stacking contexts) */}
+      {selectedPhoto &&
+        selectedIndex !== null &&
+        typeof document !== 'undefined' &&
+        createPortal(
           <div
-            className="relative max-w-xl w-full bg-[#120D1D] border border-amber-400/50 rounded-2xl overflow-hidden shadow-[0_0_45px_rgba(255,153,0,0.28)] p-5 sm:p-6 space-y-4"
-            onClick={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md"
+            onClick={() => setSelectedIndex(null)}
           >
-            <button
-              type="button"
-              onClick={() => setSelectedIndex(null)}
-              aria-label="Close photo preview"
-              className="absolute top-4 right-4 z-10 p-1.5 rounded-lg bg-[#1F1530] text-[#A89DB5] hover:text-white transition-colors"
+            <div
+              className="relative max-w-xl w-full bg-[#120D1D] border border-amber-400/50 rounded-2xl overflow-hidden shadow-[0_0_45px_rgba(255,153,0,0.28)] p-5 sm:p-6 space-y-4"
+              onClick={(e) => e.stopPropagation()}
             >
-              <X className="w-4 h-4" />
-            </button>
+              <button
+                type="button"
+                onClick={() => setSelectedIndex(null)}
+                aria-label="Close photo preview"
+                className="absolute top-4 right-4 z-10 p-1.5 rounded-lg bg-[#1F1530] text-[#A89DB5] hover:text-white transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
 
-            <div className="relative aspect-[4/3] w-full rounded-xl overflow-hidden bg-black">
-              <Image
-                src={selectedPhoto.src}
-                alt={selectedPhoto.alt || selectedPhoto.title || 'Selected photo'}
-                fill
-                sizes="(max-width: 640px) 100vw, 560px"
-                className="object-contain"
-              />
-            </div>
-
-            <div className="flex items-start justify-between gap-4">
-              <div className="space-y-1.5 min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-[#2A1642] border border-purple-500/40 text-amber-300">
-                    {extractEventGroup(selectedPhoto)}
-                  </span>
-                  <span className="text-[10px] font-mono text-[#A89DB5]">
-                    {String(selectedIndex + 1).padStart(2, '0')} / {totalNum}
-                  </span>
-                </div>
-                <h3 className="text-base sm:text-lg font-bold text-white">
-                  {selectedPhoto.title || 'Student Builder Event'}
-                </h3>
-                {selectedPhoto.desc && (
-                  <p className="text-xs text-[#A89DB5] leading-relaxed">{selectedPhoto.desc}</p>
-                )}
-                {selectedPhoto.location && (
-                  <p className="text-xs font-mono text-amber-300 flex items-center gap-1.5 pt-1">
-                    <MapPin className="w-3.5 h-3.5 text-amber-400" />
-                    <span>{selectedPhoto.location}</span>
-                  </p>
-                )}
+              <div className="relative aspect-[4/3] w-full rounded-xl overflow-hidden bg-black">
+                <Image
+                  src={selectedPhoto.src}
+                  alt={selectedPhoto.alt || selectedPhoto.title || 'Selected photo'}
+                  fill
+                  sizes="(max-width: 640px) 100vw, 560px"
+                  className="object-contain"
+                />
               </div>
 
-              {photos.length > 1 && (
-                <div className="flex items-center gap-1.5 shrink-0 pt-1">
-                  <button
-                    type="button"
-                    aria-label="Previous photo"
-                    onClick={() =>
-                      setSelectedIndex((prev) =>
-                        prev === null ? null : (prev - 1 + photos.length) % photos.length,
-                      )
-                    }
-                    className="p-2 rounded-lg bg-[#1F1530] border border-white/10 text-[#CFC5DC] hover:border-amber-400/50 hover:text-white transition-colors"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Next photo"
-                    onClick={() =>
-                      setSelectedIndex((prev) => (prev === null ? null : (prev + 1) % photos.length))
-                    }
-                    className="p-2 rounded-lg bg-[#1F1530] border border-white/10 text-[#CFC5DC] hover:border-amber-400/50 hover:text-white transition-colors"
-                  >
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
+              <div className="flex items-start justify-between gap-4">
+                <div className="space-y-1.5 min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-[#2A1642] border border-purple-500/40 text-amber-300">
+                      {extractEventGroup(selectedPhoto)}
+                    </span>
+                    <span className="text-[10px] font-mono text-[#A89DB5]">
+                      {String(selectedIndex + 1).padStart(2, '0')} / {totalNum}
+                    </span>
+                  </div>
+                  <h3 className="text-base sm:text-lg font-bold text-white">
+                    {selectedPhoto.title || 'Student Builder Event'}
+                  </h3>
+                  {selectedPhoto.desc && (
+                    <p className="text-xs text-[#A89DB5] leading-relaxed">{selectedPhoto.desc}</p>
+                  )}
+                  {selectedPhoto.location && (
+                    <p className="text-xs font-mono text-amber-300 flex items-center gap-1.5 pt-1">
+                      <MapPin className="w-3.5 h-3.5 text-amber-400" />
+                      <span>{selectedPhoto.location}</span>
+                    </p>
+                  )}
                 </div>
-              )}
+
+                {photos.length > 1 && (
+                  <div className="flex items-center gap-1.5 shrink-0 pt-1">
+                    <button
+                      type="button"
+                      aria-label="Previous photo"
+                      onClick={() =>
+                        setSelectedIndex((prev) =>
+                          prev === null ? null : (prev - 1 + photos.length) % photos.length,
+                        )
+                      }
+                      className="p-2 rounded-lg bg-[#1F1530] border border-white/10 text-[#CFC5DC] hover:border-amber-400/50 hover:text-white transition-colors"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Next photo"
+                      onClick={() =>
+                        setSelectedIndex((prev) => (prev === null ? null : (prev + 1) % photos.length))
+                      }
+                      className="p-2 rounded-lg bg-[#1F1530] border border-white/10 text-[#CFC5DC] hover:border-amber-400/50 hover:text-white transition-colors"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 };
