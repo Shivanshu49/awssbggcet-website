@@ -512,17 +512,17 @@ export function useGlobePhysics({
       s.isCursorInside = true;
       const nx = ((clientX - rect.left) / Math.max(rect.width, 1)) * 2 - 1;
       const ny = ((clientY - rect.top) / Math.max(rect.height, 1)) * 2 - 1;
-      // Gentle tactile lean range (±0.14 rad max)
-      s.targetTiltY = Math.max(-1, Math.min(1, nx)) * 0.14;
-      s.targetTiltX = Math.max(-1, Math.min(1, -ny)) * 0.11;
+      // Gentle tactile lean range (opposite direction to previous, ±0.14 rad max)
+      s.targetTiltY = -Math.max(-1, Math.min(1, nx)) * 0.14;
+      s.targetTiltX = Math.max(-1, Math.min(1, ny)) * 0.11;
 
       if (!s.isDragging) return;
       const dx = clientX - s.lastPointerX;
       const dy = clientY - s.lastPointerY;
 
       s.dragDistance += Math.hypot(dx, dy);
-      const dRotY = dx * 0.0038;
-      const dRotX = -dy * 0.0032;
+      const dRotY = -dx * 0.0038;
+      const dRotX = dy * 0.0032;
 
       s.rotY += dRotY;
       s.rotX = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, s.rotX + dRotX));
