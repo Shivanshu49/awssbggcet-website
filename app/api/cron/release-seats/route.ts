@@ -35,5 +35,5 @@ export async function POST(request: Request) {
   return json({ released: released.length, promoted: promoted.length, reminded: reminded.length });
 }
 
-// Vercel Cron (vercel.json, every 10 minutes) calls GET; the manual GitHub workflow calls POST.
+// Nothing is scheduled any more; the manual GitHub workflow calls POST. GET is what Vercel Cron would call.
 export const GET = POST;
