@@ -6,6 +6,9 @@ import Image from 'next/image';
 import { X, MapPin, ChevronLeft, ChevronRight } from 'lucide-react';
 import { GalleryPhoto, resolveEventName, resolveShortTitle } from './types';
 
+// Shared by the main photo and the hidden prev/next preloads, so both resolve to the same optimized file
+const PHOTO_SIZES = '(max-width: 768px) 100vw, 900px';
+
 interface GalleryLightboxPortalProps {
   photos: GalleryPhoto[];
   selectedIndex: number | null;
@@ -24,6 +27,8 @@ export const GalleryLightboxPortal: React.FC<GalleryLightboxPortalProps> = ({
   const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
   const thumbRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const loadedCacheRef = useRef<Set<string>>(new Set());
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     setMounted(true);
@@ -40,19 +45,6 @@ export const GalleryLightboxPortal: React.FC<GalleryLightboxPortalProps> = ({
     return () => cancelAnimationFrame(frame);
   }, [isOpen]);
 
-  // Preload adjacent prev/next photos so stepping through the gallery has zero blink
-  useEffect(() => {
-    if (!isOpen || selectedIndex === null || photos.length <= 1) return;
-    const prevIdx = (selectedIndex - 1 + photos.length) % photos.length;
-    const nextIdx = (selectedIndex + 1) % photos.length;
-    [photos[prevIdx]?.src, photos[nextIdx]?.src].forEach((src) => {
-      if (!src || loadedCacheRef.current.has(src)) return;
-      const pre = new window.Image();
-      pre.onload = () => loadedCacheRef.current.add(src);
-      pre.src = src;
-    });
-  }, [isOpen, selectedIndex, photos]);
-
   useEffect(() => {
     if (!isOpen || selectedIndex === null) return;
     const el = thumbRefs.current[selectedIndex];
@@ -61,21 +53,16 @@ export const GalleryLightboxPortal: React.FC<GalleryLightboxPortalProps> = ({
     }
   }, [isOpen, selectedIndex]);
 
-  // Preload adjacent prev/next photos so stepping through the gallery has zero blink
+  // Move focus into the dialog on open, and back to whatever opened it on close
   useEffect(() => {
-    if (!isOpen || selectedIndex === null || photos.length <= 1) return;
-    const prevIdx = (selectedIndex - 1 + photos.length) % photos.length;
-    const nextIdx = (selectedIndex + 1) % photos.length;
-    [photos[prevIdx]?.src, photos[nextIdx]?.src].forEach((src) => {
-      if (!src || loadedCacheRef.current.has(src)) return;
-      const pre = new window.Image();
-      pre.onload = () => loadedCacheRef.current.add(src);
-      pre.src = src;
-    });
-  }, [isOpen, selectedIndex, photos]);
+    if (!isOpen) return;
+    const opener = document.activeElement as HTMLElement | null;
+    closeRef.current?.focus();
+    return () => opener?.focus({ preventScroll: true });
+  }, [isOpen]);
 
   useEffect(() => {
-    if (!isOpen || selectedIndex === null) return;
+    if (!isOpen) return;
 
     const prevBodyOverflow = document.body.style.overflow;
     const prevHtmlOverflow = document.documentElement.style.overflow;
@@ -85,19 +72,37 @@ export const GalleryLightboxPortal: React.FC<GalleryLightboxPortalProps> = ({
     document.documentElement.style.overflow = 'hidden';
     document.body.style.touchAction = 'none';
 
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-      if (e.key === 'ArrowRight') onChangeIndex((selectedIndex + 1) % photos.length);
-      if (e.key === 'ArrowLeft') onChangeIndex((selectedIndex - 1 + photos.length) % photos.length);
-    };
-
-    window.addEventListener('keydown', onKeyDown);
     return () => {
       document.body.style.overflow = prevBodyOverflow;
       document.documentElement.style.overflow = prevHtmlOverflow;
       document.body.style.touchAction = prevTouchAction;
-      window.removeEventListener('keydown', onKeyDown);
     };
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen || selectedIndex === null) return;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+      if (e.key === 'ArrowRight') onChangeIndex((selectedIndex + 1) % photos.length);
+      if (e.key === 'ArrowLeft') onChangeIndex((selectedIndex - 1 + photos.length) % photos.length);
+      if (e.key === 'Tab') {
+        // Every focusable element in the dialog is a button
+        const buttons = dialogRef.current?.querySelectorAll('button');
+        if (!buttons?.length) return;
+        const first = buttons[0];
+        const last = buttons[buttons.length - 1];
+        const active = document.activeElement;
+        const isOutside = !dialogRef.current?.contains(active);
+        if (isOutside || active === (e.shiftKey ? first : last)) {
+          e.preventDefault();
+          (e.shiftKey ? last : first).focus();
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
   }, [isOpen, selectedIndex, photos.length, onClose, onChangeIndex]);
 
   if (!isOpen || selectedIndex === null) return null;
@@ -107,9 +112,16 @@ export const GalleryLightboxPortal: React.FC<GalleryLightboxPortalProps> = ({
   const shortTitle = resolveShortTitle(photo);
   const currentNum = String(selectedIndex + 1).padStart(2, '0');
   const totalNum = String(photos.length).padStart(2, '0');
+  const adjacentIndexes = [
+    ...new Set([
+      (selectedIndex - 1 + photos.length) % photos.length,
+      (selectedIndex + 1) % photos.length,
+    ]),
+  ].filter((idx) => idx !== selectedIndex);
 
   return createPortal(
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-label={photo.title || 'Photo preview'}
@@ -131,7 +143,7 @@ export const GalleryLightboxPortal: React.FC<GalleryLightboxPortalProps> = ({
             src={photo.src}
             alt=""
             fill
-            sizes="100vw"
+            sizes="64px"
             aria-hidden="true"
             className="object-cover scale-110 blur-3xl opacity-35 pointer-events-none"
           />
@@ -141,7 +153,7 @@ export const GalleryLightboxPortal: React.FC<GalleryLightboxPortalProps> = ({
             src={photo.src}
             alt={photo.alt || photo.title || 'Selected photo'}
             fill
-            sizes="(max-width: 768px) 100vw, 900px"
+            sizes={PHOTO_SIZES}
             onLoad={() => {
               loadedCacheRef.current.add(photo.src);
               setLoadedSrc(photo.src);
@@ -152,6 +164,21 @@ export const GalleryLightboxPortal: React.FC<GalleryLightboxPortalProps> = ({
                 : 'opacity-0 scale-[0.985]'
             }`}
           />
+
+          {/* Hidden prev/next photos so stepping through the gallery has zero blink */}
+          {adjacentIndexes.map((idx) => (
+            <Image
+              key={idx}
+              src={photos[idx].src}
+              alt=""
+              fill
+              sizes={PHOTO_SIZES}
+              loading="eager"
+              aria-hidden="true"
+              onLoad={() => loadedCacheRef.current.add(photos[idx].src)}
+              className="hidden"
+            />
+          ))}
 
           {/* Top Floating Bar */}
           <div className="absolute inset-x-0 top-0 flex items-center justify-between p-3 sm:p-4 bg-gradient-to-b from-black/60 to-transparent">
@@ -167,6 +194,7 @@ export const GalleryLightboxPortal: React.FC<GalleryLightboxPortalProps> = ({
             </div>
 
             <button
+              ref={closeRef}
               type="button"
               onClick={onClose}
               aria-label="Close photo preview"
