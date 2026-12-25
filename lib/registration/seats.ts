@@ -257,7 +257,7 @@ function claimDeadlineReminders(database: Db, eventId: string) {
     .returning({ ...CONTACT, builderId: registrations.builderId });
 }
 
-// Every 10 minutes. Releases run first, so nobody being released also gets a reminder.
+// Releases run first, so nobody being released also gets a reminder.
 export async function runReleaseJob(database: Db, eventId: string) {
   const { released, promoted } = await releaseExpired(database, eventId);
   const filled = await fillFreeSeats(database, eventId);

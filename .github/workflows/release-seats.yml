@@ -1,6 +1,6 @@
 name: Release SCD seats
 
-# Manual fallback only ("Run workflow"): Vercel Cron runs the release job every 10 minutes (vercel.json).
+# Manual only ("Run workflow"): nothing runs the release job on a schedule now that the event is over.
 # GitHub's schedule ran 6-9 hours late. Releases unpaid seats past registration.holdHours and sends the
 # 20-minute reminder; see docs/scd-registration-plan.md section 7. Does nothing until CRON_SECRET is set.
 on:
