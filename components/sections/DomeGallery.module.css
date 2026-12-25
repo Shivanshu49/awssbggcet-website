@@ -1,130 +1,99 @@
-.sphereRoot {
-  --radius: 650px;
-  --viewer-pad: 40px;
-  --overlay-blur-color: #0b0714;
-  --tile-radius: 20px;
-  --enlarge-radius: 24px;
+.galleryShell {
   position: relative;
+  isolation: isolate;
   width: 100%;
-  height: 640px;
-  overflow: hidden;
-  user-select: none;
-  background-color: #0a0612;
   border-radius: 1.5rem;
-  border: 1px solid rgba(76, 42, 102, 0.45);
-  touch-action: pan-y;
+  border: 1px solid rgba(168, 85, 247, 0.22);
+  background:
+    radial-gradient(ellipse 80% 50% at 50% 0%, rgba(126, 34, 206, 0.14), transparent 65%),
+    linear-gradient(180deg, rgba(16, 10, 28, 0.92) 0%, rgba(9, 5, 17, 0.98) 100%);
+  padding: 1rem;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
 }
 
-/* Mobile viewport adjustments */
-@media (max-width: 640px) {
-  .sphereRoot {
-    --radius: 380px;
-    --tile-radius: 14px;
-    height: 480px;
-    border-radius: 1rem;
+@media (min-width: 640px) {
+  .galleryShell {
+    padding: 1.5rem;
   }
 }
 
-.sphereMain {
+.stageFrame {
   position: relative;
   width: 100%;
-  height: 100%;
-  perspective: 1200px;
-}
-
-@media (max-width: 640px) {
-  .sphereMain {
-    perspective: 950px;
-  }
-}
-
-.stage {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transform-style: preserve-3d;
-}
-
-.sphere {
-  position: relative;
-  width: 0;
-  height: 0;
-  transform-style: preserve-3d;
-  will-change: transform;
-}
-
-.item {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: calc(var(--radius) * 0.22);
-  height: calc(var(--radius) * 0.28);
-  margin-left: calc(var(--radius) * -0.11);
-  margin-top: calc(var(--radius) * -0.14);
-  transform-style: preserve-3d;
-  backface-visibility: hidden;
-  will-change: transform;
-}
-
-@media (max-width: 640px) {
-  .item {
-    width: calc(var(--radius) * 0.215);
-    height: calc(var(--radius) * 0.27);
-    margin-left: calc(var(--radius) * -0.1075);
-    margin-top: calc(var(--radius) * -0.135);
-  }
-}
-
-.itemImage {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  border-radius: var(--tile-radius);
+  aspect-ratio: 16 / 9;
+  max-height: 520px;
+  border-radius: 1.125rem;
   overflow: hidden;
-  border: 1px solid rgba(168, 85, 247, 0.25);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.7);
+  background: #080410;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
+}
+
+@media (max-width: 639px) {
+  .stageFrame {
+    aspect-ratio: 4 / 3;
+  }
+}
+
+.stageImage {
+  transition: transform 0.65s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.35s ease;
+  will-change: transform, opacity;
+}
+
+.stageFrame:hover .stageImage {
+  transform: scale(1.02);
+}
+
+.thumbStrip {
+  display: flex;
+  gap: 0.65rem;
+  overflow-x: auto;
+  padding: 0.35rem 0.15rem 0.5rem;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(168, 85, 247, 0.35) transparent;
+}
+
+.thumbStrip::-webkit-scrollbar {
+  height: 5px;
+}
+
+.thumbStrip::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.thumbStrip::-webkit-scrollbar-thumb {
+  background: rgba(168, 85, 247, 0.35);
+  border-radius: 9999px;
+}
+
+.thumbCard {
+  position: relative;
+  flex: 0 0 auto;
+  width: 124px;
+  aspect-ratio: 4 / 3;
+  border-radius: 0.75rem;
+  overflow: hidden;
+  background: #120d1d;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  opacity: 0.55;
+  transform: translateY(0);
+  transition:
+    opacity 0.2s ease,
+    transform 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
   cursor: pointer;
-  background: #151022;
-  transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.3s ease;
 }
 
-.itemImage:hover {
-  border-color: #fbbf24;
-  transform: scale(1.08);
+.thumbCard:hover {
+  opacity: 0.92;
+  transform: translateY(-2px);
+  border-color: rgba(255, 255, 255, 0.28);
 }
 
-.itemImage img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  pointer-events: none;
-}
-
-.edgeFade {
-  position: absolute;
-  left: 0;
-  right: 0;
-  height: 90px;
-  pointer-events: none;
-  z-index: 10;
-}
-
-.edgeFadeTop {
-  top: 0;
-  background: linear-gradient(to bottom, #0a0612, transparent);
-}
-
-.edgeFadeBottom {
-  bottom: 0;
-  background: linear-gradient(to top, #0a0612, transparent);
-}
-
-.overlayBlur {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: radial-gradient(circle at center, transparent 40%, rgba(10, 6, 18, 0.8) 100%);
-  z-index: 8;
+.thumbCardActive {
+  opacity: 1;
+  transform: translateY(-3px);
+  border-color: rgba(251, 191, 36, 0.9);
+  box-shadow: 0 8px 22px rgba(251, 191, 36, 0.2);
 }
