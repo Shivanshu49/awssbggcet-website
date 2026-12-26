@@ -11,6 +11,7 @@ import events from '@/content/events.json';
 import gallery from '@/content/gallery.json';
 import resources from '@/content/resources.json';
 import { PhotoGrid } from '@/components/sections/PhotoGrid';
+import { GalleryLightboxPortal, type GalleryPhoto } from '@/components/sections/gallery';
 import { LeadershipProfileCard } from '@/components/sections/LeadershipProfileCard';
 import {
   SocialPlatformIcon,
@@ -506,9 +507,9 @@ function CursorGrid({
 }
 
 const TICKER_ITEMS: { label: string; href?: string }[] = [
-  { label: 'AWS Student Community Day 2026 – Nov 21', href: '/community-day' },
+  { label: 'Upcoming events — stay tuned for announcements', href: '/#events' },
   { label: 'Galgotias College of Engineering & Technology, Greater Noida' },
-  { label: 'Registration closed — all seats filled' },
+  { label: 'Community Day 2026 highlights & photos now live', href: '/#events' },
 ];
 
 const EVENT_CARDS = [
@@ -532,11 +533,16 @@ type TimelineEvent = {
   format: string;
   venue?: string;
   coverImage?: string;
+  gallery?: string[];
 };
 
 export default function FullySynchronizedPage() {
   const strandsCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [selectedContributor, setSelectedContributor] = React.useState<ContributorItem | null>(null);
+  const [eventGalleryModal, setEventGalleryModal] = React.useState<{
+    photos: GalleryPhoto[];
+    index: number;
+  } | null>(null);
 
   // Lock background scroll and touch action when contributor modal banner is open
   useEffect(() => {
@@ -569,6 +575,7 @@ export default function FullySynchronizedPage() {
     day: '2-digit',
   }).format(new Date());
   const upcomingEvents = EVENT_CARDS.filter((event) => event.date >= todayInIndia);
+  const eventTitlesFromContent = new Set(events.map((event) => event.title.toLowerCase()));
   const pastEvents: TimelineEvent[] = [
     ...events
       .filter((event) => event.date.slice(0, 10) < todayInIndia)
@@ -580,8 +587,11 @@ export default function FullySynchronizedPage() {
         format: `${event.mode} event`,
         venue: event.venue,
         coverImage: event.coverImage,
+        gallery: event.gallery,
       })),
-    ...EVENT_CARDS.filter((event) => event.date < todayInIndia).map((event) => ({
+    ...EVENT_CARDS.filter(
+      (event) => event.date < todayInIndia && !eventTitlesFromContent.has(event.title.toLowerCase()),
+    ).map((event) => ({
       ...event,
       key: event.title,
     })),
@@ -831,10 +841,10 @@ export default function FullySynchronizedPage() {
               </p>
               <div className="mt-8 sm:mt-10 flex w-full max-w-xs sm:max-w-none flex-col items-center gap-3 sm:gap-5">
                 <Link
-                  href="/pass"
+                  href="/#events"
                   className="w-full sm:w-auto text-center px-7 sm:px-9 py-3.5 sm:py-4 rounded-full bg-[#FBBF24] text-[#0B0714] font-bold text-xs sm:text-sm uppercase shadow-[0_0_30px_rgba(251,191,36,0.45)] transition-all hover:bg-amber-300"
                 >
-                  Find my pass · 21 Nov
+                  Stay Tuned · Upcoming Events
                 </Link>
                 <div className="flex w-full sm:w-auto flex-col sm:flex-row sm:flex-wrap items-center justify-center gap-3">
                   <Link
@@ -1232,11 +1242,39 @@ export default function FullySynchronizedPage() {
                         {event.format}{event.venue ? ` · ${event.venue}` : ''}
                       </p>
                       <p className="mt-3 text-sm leading-relaxed text-[#CFC5DC]">{event.description}</p>
-                      {event.coverImage && (
-                        <Link href="/#event-gallery" className="mt-5 inline-flex items-center gap-2 text-xs font-semibold text-[#FBBF24] transition-colors hover:text-amber-200">
-                          View event photos
+                      {(event.gallery?.length || event.coverImage) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (window.matchMedia('(min-width: 768px) and (pointer: fine)').matches) {
+                              document
+                                .getElementById('event-gallery')
+                                ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                              return;
+                            }
+                            const titleBySrc = new Map(gallery.map((g) => [g.image, g.title]));
+                            const imgs = event.gallery?.length
+                              ? event.gallery
+                              : event.coverImage
+                              ? [event.coverImage]
+                              : [];
+                            const photos: GalleryPhoto[] = imgs.map((src, idx) => ({
+                              src,
+                              alt: titleBySrc.get(src) || `${event.title} photo ${idx + 1}`,
+                              title: titleBySrc.get(src) || event.title,
+                              desc: event.description,
+                              event: event.title,
+                              location: event.venue,
+                            }));
+                            if (photos.length > 0) {
+                              setEventGalleryModal({ photos, index: 0 });
+                            }
+                          }}
+                          className="mt-5 inline-flex items-center gap-2 text-xs font-semibold text-[#FBBF24] transition-colors hover:text-amber-200 cursor-pointer"
+                        >
+                          View event photos{event.gallery?.length ? ` (${event.gallery.length})` : ''}
                           <ExternalLink className="size-3.5" aria-hidden="true" />
-                        </Link>
+                        </button>
                       )}
                     </div>
                   </article>
@@ -1249,11 +1287,11 @@ export default function FullySynchronizedPage() {
             )}
           </section>
 
-          <div id="event-gallery" className="scroll-mt-24 mt-16 border-t border-[#4C2A66]/40 pt-10">
-            <div className="mx-auto mb-10 max-w-2xl text-center">
+          <div id="event-gallery" className="hidden md:block scroll-mt-24 mt-16 border-t border-[#4C2A66]/40 pt-10">
+            <div className="mx-auto mb-8 max-w-2xl text-center">
               <span className="font-mono-jb text-xs uppercase tracking-[0.2em] text-[#A855F7]">Chapter memories</span>
-              <h3 className="mt-3 text-2xl font-bold text-white sm:text-3xl">3D Spherical Moments Gallery</h3>
-              <p className="mt-3 text-sm leading-relaxed text-[#9E92B0]">A look back at the people, talks, and hands-on moments from our chapter events.</p>
+              <h3 className="mt-3 text-2xl font-bold text-white sm:text-3xl">Image Gallery</h3>
+              <p className="mt-2 text-sm leading-relaxed text-[#9E92B0]">A look back at the people, talks, and hands-on moments from our chapter events.</p>
             </div>
             <PhotoGrid
               photos={gallery.map((moment) => ({
@@ -1263,6 +1301,15 @@ export default function FullySynchronizedPage() {
               }))}
             />
           </div>
+
+          <GalleryLightboxPortal
+            photos={eventGalleryModal?.photos ?? []}
+            selectedIndex={eventGalleryModal ? eventGalleryModal.index : null}
+            onClose={() => setEventGalleryModal(null)}
+            onChangeIndex={(nextIndex) =>
+              setEventGalleryModal((prev) => (prev ? { ...prev, index: nextIndex } : null))
+            }
+          />
         </div>
       </div>
 

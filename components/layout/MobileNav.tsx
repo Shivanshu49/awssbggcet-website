@@ -73,14 +73,14 @@ export function MobileNav({
           <nav aria-label="Mobile">
             <ul className="flex flex-col gap-1.5">
               {NAV_ITEMS.map((item) => (
-                <li key={item.href}>
+                <li key={item.label}>
                   {/* DialogClose on each link = sheet closes on navigate. */}
                   <DialogClose asChild>
                     <NavLink
                       href={item.href}
                       className={cn(
                         "block rounded-xl border-l-4 border-transparent px-3.5 py-3 text-sm font-medium text-[#CFC5DC] transition-colors hover:bg-[#160E24] hover:text-[#FBBF24] aria-[current=page]:border-[#FBBF24] aria-[current=page]:bg-[#FBBF24]/10 aria-[current=page]:text-[#FBBF24] aria-[current=page]:font-semibold",
-                        item.href === "/community-day" &&
+                        item.label === "Upcoming" &&
                           "border-[#FBBF24]/70 bg-gradient-to-r from-[#FBBF24]/15 to-transparent font-semibold text-[#FDE68A] hover:bg-[#FBBF24]/20 hover:text-[#FBBF24] aria-[current=page]:border-[#FBBF24] aria-[current=page]:bg-[#FBBF24]/20 aria-[current=page]:text-[#FBBF24]",
                       )}
                     >
