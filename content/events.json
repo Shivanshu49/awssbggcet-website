@@ -7,7 +7,21 @@
     "mode": "offline",
     "venue": "Galgotias College of Engineering and Technology, Greater Noida",
     "description": "AWS Student Community Day – Learn, Build, Connect. A bigger cloud, a brighter tomorrow.",
-    "registrationUrl": "/community-day/register"
+    "registrationUrl": "/community-day/register",
+    "coverImage": "/events/scd-organizing-team-stage.webp",
+    "gallery": [
+      "/events/scd-organizing-team-stage.webp",
+      "/events/scd-auditorium-audience.webp",
+      "/events/scd-guest-felicitation-keynote.webp",
+      "/events/scd-guest-felicitation-speaker.webp",
+      "/events/scd-panel-discussion.webp",
+      "/events/scd-tech-session-nosql.webp",
+      "/events/scd-interactive-session-podium.webp",
+      "/events/scd-guest-front-row.webp",
+      "/events/scd-registration-checkin-desk.webp",
+      "/events/scd-volunteer-team-desk.webp",
+      "/events/scd-swag-distribution-crowd.webp"
+    ]
   },
   {
     "slug": "aws-orientation-seminar-sep14",
